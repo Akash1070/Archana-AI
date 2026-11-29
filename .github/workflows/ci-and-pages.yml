@@ -49,6 +49,11 @@ jobs:
           curl -fsS http://127.0.0.1:3000/api/state | grep -q 'Patel Cooling Services'
           docker compose down
 
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

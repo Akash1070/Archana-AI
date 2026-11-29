@@ -7,7 +7,7 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
 endobj
 3 0 obj
-<< /Length 1123 >>
+<< /Length 1237 >>
 stream
 0.91 0.35 0.05 rg
 0 580 792 32 re f
@@ -23,11 +23,12 @@ BT /F2 12 Tf 48 504 Td
 0.88 0.86 0.84 RG 1 w 48 488 m 744 488 l S
 0.15 0.14 0.13 rg
 BT /F1 11 Tf 48 456 Td (TAGLINE: Voice is the only interface - no app, no menus, no forms.) Tj ET
-BT /F1 11 Tf 48 438 Td (TEAM / DEMO: Patel Cooling Services \(AC Repair, Ahmedabad - Manjalpur, Alkapuri, Gotri\).) Tj ET
-BT /F1 11 Tf 48 420 Td (THE HOOK: Every missed call while a technician is under a sink or on a ladder is a lost customer.) Tj ET
-BT /F1 11 Tf 48 402 Td (WHAT ARCHANA DOES: Answers incoming calls in Gujarati, auto-switches to Hindi, Hinglish,) Tj ET
-BT /F1 11 Tf 48 384 Td (or English, books verified slots, and alerts the owner on WhatsApp, Telegram, and Email.) Tj ET
-BT /F1 11 Tf 48 366 Td (OWNER VOICE MODE: Owners update working hours, holidays, or services simply by speaking.) Tj ET
+BT /F1 11 Tf 48 438 Td (GITHUB REPO: https://github.com/Akash1070/Archana-AI \(MIT License, Docker 1-Command\)) Tj ET
+BT /F1 11 Tf 48 420 Td (LIVE DEMO: https://akash1070.github.io/Archana-AI/ \(Zero-Key Browser + Server Runtime\)) Tj ET
+BT /F1 11 Tf 48 402 Td (SEEDED DEMO: Patel Cooling Services \(AC Repair, Ahmedabad - Manjalpur, Alkapuri, Gotri\).) Tj ET
+BT /F1 11 Tf 48 384 Td (WHAT ARCHANA DOES: Answers calls in Gujarati, auto-switches to Hindi, Hinglish, or English,) Tj ET
+BT /F1 11 Tf 48 366 Td (verifies slots, and alerts the owner on WhatsApp \(wa.me + webhook\), Telegram, and Email.) Tj ET
+BT /F1 11 Tf 48 348 Td (OWNER VOICE MODE: Owners update working hours, holidays, or services simply by speaking.) Tj ET
 endstream
 endobj
 4 0 obj
@@ -171,19 +172,19 @@ xref
 0000000015 00000 n 
 0000000085 00000 n 
 0000000160 00000 n 
-0000001335 00000 n 
-0000002878 00000 n 
-0000004395 00000 n 
-0000006223 00000 n 
-0000007829 00000 n 
-0000007966 00000 n 
-0000008103 00000 n 
-0000008241 00000 n 
-0000008379 00000 n 
-0000008517 00000 n 
-0000008604 00000 n 
+0000001449 00000 n 
+0000002992 00000 n 
+0000004509 00000 n 
+0000006337 00000 n 
+0000007943 00000 n 
+0000008080 00000 n 
+0000008217 00000 n 
+0000008355 00000 n 
+0000008493 00000 n 
+0000008631 00000 n 
+0000008718 00000 n 
 trailer
 << /Size 15 /Root 14 0 R >>
 startxref
-8655
+8769
 %%EOF
