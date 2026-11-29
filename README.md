@@ -24,7 +24,32 @@ Every day across India, **plumbers, electricians, AC technicians, mechanics, and
 
 ---
 
-## Pitch Deck Slider (10 Slides)
+## Product Interface (Vercel Dark & Light Modes)
+
+Archana AI features an institutional, high-density interface inspired by Vercel design standards, complete with seamless Dark & Light theme switching, real-time live entities, and an instant alert dispatcher.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <b>Demo Call Screen (Dark Mode)</b><br/>
+      <sub>Live voice console, language selector (Gujarati, Hindi, Hinglish, English), real-time entity extraction, and 1-click Bharat edge case simulators.</sub>
+    </td>
+    <td width="50%" align="center">
+      <b>Owner Dashboard (Light Mode)</b><br/>
+      <sub>Service catalog, operating hours (voice-updated), live booking ledger, and real-time WhatsApp, Telegram & Email alert dispatcher.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="./docs/screenshots/call-screen-dark.png" alt="Archana AI - Demo Call Screen (Dark Mode)" width="100%" />
+    </td>
+    <td valign="top">
+      <img src="./docs/screenshots/owner-dashboard-light.png" alt="Archana AI - Owner Dashboard (Light Mode)" width="100%" />
+    </td>
+  </tr>
+</table>
+
+---
 
 > Browse every slide inline below or [**Open Full Pitch Deck PDF →**](https://github.com/Akash1070/Archana-AI/blob/main/Archana%20AI%20Pitch%20Deck.pdf)
 
