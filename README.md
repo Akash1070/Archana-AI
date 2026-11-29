@@ -24,6 +24,43 @@ Every day across India, **plumbers, electricians, AC technicians, mechanics, and
 
 ---
 
+## Pitch Deck Slider (10 Slides)
+
+> Browse every slide inline below or [**Open Full Pitch Deck PDF →**](https://github.com/Akash1070/Archana-AI/blob/main/Archana%20AI%20Pitch%20Deck.pdf)
+
+<div align="center">
+  <img src="./docs/slides/slide-01.png" alt="Slide 1 — Archana AI Cover" width="100%" />
+</div>
+
+<table>
+  <tr>
+    <td align="center"><a href="#slide-01"><img src="./docs/slides/slide-01.png" width="140" alt="Slide 1"/><br/><sub><b>01 · Cover</b></sub></a></td>
+    <td align="center"><a href="#slide-02"><img src="./docs/slides/slide-02.png" width="140" alt="Slide 2"/><br/><sub><b>02 · Problem</b></sub></a></td>
+    <td align="center"><a href="#slide-03"><img src="./docs/slides/slide-03.png" width="140" alt="Slide 3"/><br/><sub><b>03 · Solution</b></sub></a></td>
+    <td align="center"><a href="#slide-04"><img src="./docs/slides/slide-04.png" width="140" alt="Slide 4"/><br/><sub><b>04 · Why Us</b></sub></a></td>
+    <td align="center"><a href="#slide-05"><img src="./docs/slides/slide-05.png" width="140" alt="Slide 5"/><br/><sub><b>05 · Market</b></sub></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="#slide-06"><img src="./docs/slides/slide-06.png" width="140" alt="Slide 6"/><br/><sub><b>06 · 8-Wk Pilot</b></sub></a></td>
+    <td align="center"><a href="#slide-07"><img src="./docs/slides/slide-07.png" width="140" alt="Slide 7"/><br/><sub><b>07 · Architecture</b></sub></a></td>
+    <td align="center"><a href="#slide-08"><img src="./docs/slides/slide-08.png" width="140" alt="Slide 8"/><br/><sub><b>08 · Launch</b></sub></a></td>
+    <td align="center"><a href="#slide-09"><img src="./docs/slides/slide-09.png" width="140" alt="Slide 9"/><br/><sub><b>09 · Pricing</b></sub></a></td>
+    <td align="center"><a href="#slide-10"><img src="./docs/slides/slide-10.png" width="140" alt="Slide 10"/><br/><sub><b>10 · Thank You</b></sub></a></td>
+  </tr>
+</table>
+
+<details id="slide-02"><summary><b>Slide 02 — Problem: Every missed call is a customer who dials the next listing</b></summary><br/><img src="./docs/slides/slide-02.png" alt="Slide 2" width="100%"/></details>
+<details id="slide-03"><summary><b>Slide 03 — Solution: Gujarati, Hindi, Hinglish & English in under 1.5s</b></summary><br/><img src="./docs/slides/slide-03.png" alt="Slide 3" width="100%"/></details>
+<details id="slide-04"><summary><b>Slide 04 — Why Us: Owner Voice Mode & Bharat-first outcomes</b></summary><br/><img src="./docs/slides/slide-04.png" alt="Slide 4" width="100%"/></details>
+<details id="slide-05"><summary><b>Slide 05 — Market Size: 8.84 cr Udyam MSMEs (99.31% micro)</b></summary><br/><img src="./docs/slides/slide-05.png" alt="Slide 5" width="100%"/></details>
+<details id="slide-06"><summary><b>Slide 06 — 8-Week Pilot Targets (20 Businesses)</b></summary><br/><img src="./docs/slides/slide-06.png" alt="Slide 6" width="100%"/></details>
+<details id="slide-07"><summary><b>Slide 07 — Fallback Architecture for Every Layer</b></summary><br/><img src="./docs/slides/slide-07.png" alt="Slide 7" width="100%"/></details>
+<details id="slide-08"><summary><b>Slide 08 — Launch Plan & Go-To-Market</b></summary><br/><img src="./docs/slides/slide-08.png" alt="Slide 8" width="100%"/></details>
+<details id="slide-09"><summary><b>Slide 09 — Proposed Pricing (30 Free Calls → ₹299/month)</b></summary><br/><img src="./docs/slides/slide-09.png" alt="Slide 9" width="100%"/></details>
+<details id="slide-10"><summary><b>Slide 10 — Thank You</b></summary><br/><img src="./docs/slides/slide-10.png" alt="Slide 10" width="100%"/></details>
+
+---
+
 ## Quick Start (Zero Keys Required)
 
 ### 1. One-Command Docker (Recommended for Judges)
