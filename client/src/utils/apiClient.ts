@@ -32,7 +32,11 @@ class BrowserStore implements StorePort {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
     if (raw) {
       try {
-        this.state = JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        if (parsed?.business && !parsed.business.businessPhone) {
+          parsed.business.businessPhone = '+91 79 4001 1223';
+        }
+        this.state = parsed;
         return;
       } catch {
         // fall through to seed
@@ -155,29 +159,50 @@ async function browserDispatchNotification(params: {
 
 class ArchanaClientRuntime {
   private mode: 'server' | 'static_browser' | null = null;
+  private apiBase = '';
   private browserStore = new BrowserStore();
   private browserDialogue = new DialogueCore(this.browserStore, browserDispatchNotification);
 
-  async detectMode(): Promise<'server' | 'static_browser'> {
-    if (this.mode === 'server') return 'server';
-    const isGitHubPages =
-      typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
-    if (isGitHubPages && this.mode === 'static_browser') return 'static_browser';
+  getApiUrl(path: string): string {
+    return `${this.apiBase}${path}`;
+  }
 
+  private async probeOrigin(base: string, timeoutMs: number): Promise<boolean> {
     const ctrl = new AbortController();
-    const t = window.setTimeout(() => ctrl.abort(), 2500);
+    const t = window.setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch('/api/health', { signal: ctrl.signal });
+      const res = await fetch(`${base}/api/health`, { signal: ctrl.signal });
       const ct = res.headers.get('content-type') || '';
-      if (res.ok && ct.includes('application/json')) {
-        this.mode = 'server';
-        return 'server';
-      }
+      return res.ok && ct.includes('application/json');
     } catch {
-      // Static GitHub Pages fallback
+      return false;
     } finally {
       window.clearTimeout(t);
     }
+  }
+
+  async detectMode(): Promise<'server' | 'static_browser'> {
+    if (this.mode === 'server') return 'server';
+
+    if (await this.probeOrigin('', 2200)) {
+      this.apiBase = '';
+      this.mode = 'server';
+      return 'server';
+    }
+
+    // If opened via GitHub Pages or static preview on the owner's machine, also check local server
+    if (
+      typeof window !== 'undefined' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1'
+    ) {
+      if (await this.probeOrigin('http://localhost:3000', 1200)) {
+        this.apiBase = 'http://localhost:3000';
+        this.mode = 'server';
+        return 'server';
+      }
+    }
+
     this.mode = 'static_browser';
     return 'static_browser';
   }
@@ -185,7 +210,7 @@ class ArchanaClientRuntime {
   async getState(): Promise<AppSnapshot> {
     const mode = await this.detectMode();
     if (mode === 'server') {
-      const res = await fetch('/api/state');
+      const res = await fetch(this.getApiUrl('/api/state'));
       const data = await res.json();
       return { ...data, runtimeMode: 'server' };
     }
@@ -198,6 +223,7 @@ class ArchanaClientRuntime {
       providers: {
         wisprFlowConfigured: false,
         llmConfigured: false,
+        whisperSttConfigured: false,
         telegramConfigured: false,
         emailConfigured: false,
         whatsappWebhookConfigured: false,
@@ -212,7 +238,7 @@ class ArchanaClientRuntime {
     lang: 'auto' | 'gu' | 'hi' | 'en' = 'auto'
   ): Promise<TurnResponse> {
     if ((await this.detectMode()) === 'server') {
-      const res = await fetch('/api/call/start', {
+      const res = await fetch(this.getApiUrl('/api/call/start'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: callMode, lang }),
@@ -227,11 +253,11 @@ class ArchanaClientRuntime {
     lang: 'auto' | 'gu' | 'hi' | 'en'
   ): Promise<void> {
     if ((await this.detectMode()) === 'server') {
-      await fetch('/api/call/language', {
+      await fetch(this.getApiUrl('/api/call/language'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ callId, lang }),
-      }).catch(() => {});
+      }).catch(() => { });
       return;
     }
     this.browserDialogue.setLanguagePreference(callId, lang);
@@ -244,7 +270,7 @@ class ArchanaClientRuntime {
     preferredLang: 'auto' | 'gu' | 'hi' | 'en' = 'auto'
   ): Promise<TurnResponse> {
     if ((await this.detectMode()) === 'server') {
-      const res = await fetch('/api/call/turn', {
+      const res = await fetch(this.getApiUrl('/api/call/turn'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ callId, text, confidence, preferredLang }),
@@ -263,7 +289,9 @@ class ArchanaClientRuntime {
     try {
       const mime = audioBlob.type || 'audio/webm';
       const res = await fetch(
-        `/api/stt?lang=${encodeURIComponent(languageHint)}&mime=${encodeURIComponent(mime)}`,
+        this.getApiUrl(
+          `/api/stt?lang=${encodeURIComponent(languageHint)}&mime=${encodeURIComponent(mime)}`
+        ),
         {
           method: 'POST',
           headers: { 'Content-Type': mime },
@@ -282,7 +310,7 @@ class ArchanaClientRuntime {
     notification: OwnerNotification;
   }> {
     if ((await this.detectMode()) === 'server') {
-      const res = await fetch('/api/notifications/test', { method: 'POST' });
+      const res = await fetch(this.getApiUrl('/api/notifications/test'), { method: 'POST' });
       if (!res.ok) throw new Error('Test alert failed');
       return res.json();
     }
@@ -310,7 +338,7 @@ class ArchanaClientRuntime {
 
   async handleSilence(callId: string, stage: 'warn' | 'timeout'): Promise<TurnResponse> {
     if ((await this.detectMode()) === 'server') {
-      const res = await fetch('/api/call/silence', {
+      const res = await fetch(this.getApiUrl('/api/call/silence'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ callId, stage }),
@@ -322,7 +350,7 @@ class ArchanaClientRuntime {
 
   async updateBusiness(patch: Partial<BusinessProfile>): Promise<BusinessProfile> {
     if ((await this.detectMode()) === 'server') {
-      const res = await fetch('/api/business', {
+      const res = await fetch(this.getApiUrl('/api/business'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
@@ -341,7 +369,7 @@ class ArchanaClientRuntime {
 
   async getCallLog(callId: string): Promise<CallLogRecord | null> {
     if ((await this.detectMode()) === 'server') {
-      const res = await fetch(`/api/calls/${encodeURIComponent(callId)}`);
+      const res = await fetch(this.getApiUrl(`/api/calls/${encodeURIComponent(callId)}`));
       return res.ok ? res.json() : null;
     }
     return this.browserStore.getCallLog(callId) || null;
@@ -349,7 +377,7 @@ class ArchanaClientRuntime {
 
   async resetDemo(): Promise<AppSnapshot> {
     if ((await this.detectMode()) === 'server') {
-      const res = await fetch('/api/reset', { method: 'POST' });
+      const res = await fetch(this.getApiUrl('/api/reset'), { method: 'POST' });
       const data = await res.json();
       return { ...data, runtimeMode: 'server' };
     }

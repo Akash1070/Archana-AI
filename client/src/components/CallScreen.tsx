@@ -142,6 +142,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
   const audioCtxRef = useRef<AudioContext | null>(null);
   const silenceWarnTimerRef = useRef<number | null>(null);
   const silenceEndTimerRef = useRef<number | null>(null);
+  const silenceWarnedRef = useRef<boolean>(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -190,15 +191,19 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
   function armSilenceTimers(activeCallId: string) {
     clearSilenceTimers();
     if (!silenceTimersEnabled) return;
-    silenceWarnTimerRef.current = window.setTimeout(async () => {
-      if (statusRef.current !== 'listening') return;
-      try {
-        const data = await archanaClient.handleSilence(activeCallId, 'warn');
-        handleTurnResult(data);
-      } catch {
-        // ignore
-      }
-    }, 8000);
+
+    if (!silenceWarnedRef.current) {
+      silenceWarnTimerRef.current = window.setTimeout(async () => {
+        if (statusRef.current !== 'listening') return;
+        silenceWarnedRef.current = true;
+        try {
+          const data = await archanaClient.handleSilence(activeCallId, 'warn');
+          handleTurnResult(data);
+        } catch {
+          // ignore
+        }
+      }, 8000);
+    }
 
     silenceEndTimerRef.current = window.setTimeout(async () => {
       if (statusRef.current !== 'listening') return;
@@ -208,7 +213,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
       } catch {
         // ignore
       }
-    }, 18000);
+    }, silenceWarnedRef.current ? 10000 : 18000);
   }
 
   function setMicPaused(paused: boolean) {
@@ -239,7 +244,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
       mediaStreamRef.current = null;
     }
     if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current.close().catch(() => { });
       audioCtxRef.current = null;
     }
     setMicActive(false);
@@ -277,6 +282,12 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
     if (ttsEnabledRef.current) {
       setMicPaused(true);
       setStatus(data.status === 'handing_off' ? 'handing_off' : 'speaking');
+      const ttsUrl =
+        runtimeMode === 'server'
+          ? archanaClient.getApiUrl(
+              `/api/tts?text=${encodeURIComponent(data.reply)}&lang=${encodeURIComponent(data.replyLanguage)}`
+            )
+          : null;
       speakText(
         data.reply,
         data.replyLanguage,
@@ -293,7 +304,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
             armSilenceTimers(data.callId);
           }
         },
-        runtimeMode === 'server'
+        ttsUrl
       );
     } else {
       setStatus(data.ended ? data.status : 'listening');
@@ -358,6 +369,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
         const handle = await startVadRecorder({
           onLevel: (lvl) => setMicLevel(lvl),
           onSpeakingDetected: () => {
+            silenceWarnedRef.current = false;
             clearSilenceTimers();
             setInterimText('Listening to your voice...');
           },
@@ -395,16 +407,19 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
     const rec = createContinuousRecognizer({
       lang: toBrowserRecLang(speechLangRef.current),
       onInterim: (t) => {
+        silenceWarnedRef.current = false;
         clearSilenceTimers();
         setInterimText(t);
       },
       onFinal: (text, conf) => {
         const currentId = callIdRef.current;
         if (!currentId) return;
+        silenceWarnedRef.current = false;
         setInterimText('');
         sendUtterance(text, simulateLowConfRef.current ? 0.45 : conf, currentId);
       },
       onError: (err) => {
+        setMicActive(false);
         setErrorMsg(err);
       },
     });
@@ -422,6 +437,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
   async function startCall(targetMode: 'caller' | 'owner' = mode, autoListen = true) {
     setErrorMsg(null);
     setOutcomeBanner(null);
+    silenceWarnedRef.current = false;
     stopSpeaking();
     cleanupAudio();
     clearSilenceTimers();
@@ -453,6 +469,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
   async function sendUtterance(text: string, overrideConf?: number, explicitCallId?: string) {
     const activeId = explicitCallId || callIdRef.current;
     if (!activeId || !text.trim() || statusRef.current === 'ended') return;
+    silenceWarnedRef.current = false;
     stopSpeaking();
     setMicPaused(true);
     clearSilenceTimers();
@@ -560,11 +577,10 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
               <button
                 type="button"
                 onClick={() => startCall('caller', false)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
-                  mode === 'caller'
-                    ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
-                    : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
-                }`}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${mode === 'caller'
+                  ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
+                  : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
+                  }`}
               >
                 <PhoneCall className="h-3.5 w-3.5" />
                 Caller
@@ -572,11 +588,10 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
               <button
                 type="button"
                 onClick={() => startCall('owner', false)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
-                  mode === 'owner'
-                    ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
-                    : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
-                }`}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${mode === 'owner'
+                  ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
+                  : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
+                  }`}
               >
                 <UserCog className="h-3.5 w-3.5" />
                 Owner Mode
@@ -585,17 +600,16 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
 
             <BadgeShimmer tone={badge.tone}>
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  status === 'listening'
-                    ? 'animate-ping bg-emerald-500'
-                    : status === 'speaking'
-                      ? 'animate-pulse bg-emerald-400'
-                      : status === 'thinking'
-                        ? 'animate-pulse bg-amber-500'
-                        : status === 'handing_off'
-                          ? 'bg-rose-500'
-                          : 'bg-neutral-400'
-                }`}
+                className={`h-1.5 w-1.5 rounded-full ${status === 'listening'
+                  ? 'animate-ping bg-emerald-500'
+                  : status === 'speaking'
+                    ? 'animate-pulse bg-emerald-400'
+                    : status === 'thinking'
+                      ? 'animate-pulse bg-amber-500'
+                      : status === 'handing_off'
+                        ? 'bg-rose-500'
+                        : 'bg-neutral-400'
+                  }`}
               />
               {badge.label}
             </BadgeShimmer>
@@ -609,11 +623,10 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
               type="button"
               onClick={toggleMic}
               aria-label={isCallActive ? 'Toggle microphone' : 'Call Archana'}
-              className={`flex h-14 w-14 items-center justify-center rounded-full border transition active:scale-95 ${
-                micActive && status === 'listening'
-                  ? 'border-emerald-500 bg-emerald-500 text-black shadow-[0_0_24px_rgba(16,185,129,0.45)]'
-                  : 'border-neutral-950 bg-neutral-950 text-white hover:bg-neutral-800 dark:border-white dark:bg-white dark:text-black dark:hover:bg-neutral-200'
-              }`}
+              className={`flex h-14 w-14 items-center justify-center rounded-full border transition active:scale-95 ${micActive && status === 'listening'
+                ? 'border-emerald-500 bg-emerald-500 text-black shadow-[0_0_24px_rgba(16,185,129,0.45)]'
+                : 'border-neutral-950 bg-neutral-950 text-white hover:bg-neutral-800 dark:border-white dark:bg-white dark:text-black dark:hover:bg-neutral-200'
+                }`}
             >
               <Mic className={`h-6 w-6 ${micActive && status === 'listening' ? 'animate-pulse' : ''}`} />
             </button>
@@ -721,11 +734,19 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
         </div>
 
         {runtimeMode === 'static_browser' && (
-          <div className="flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-5 py-2 text-xs text-amber-800 dark:text-amber-300">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>
-              Running in GitHub Pages Static Browser Mode — Telegram &amp; Email require the live Node/Docker server (`http://localhost:3000`).
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/10 px-5 py-2 text-xs text-amber-800 dark:text-amber-300">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>
+                Static Browser Mode — Whisper Voice STT, Neural TTS, Telegram &amp; Email require the live local server.
+              </span>
+            </div>
+            <a
+              href="http://localhost:3000"
+              className="rounded-md border border-amber-500/40 bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-900 hover:bg-amber-50 dark:bg-black dark:text-amber-200"
+            >
+              Open Live App (localhost:3000) →
+            </a>
           </div>
         )}
 
@@ -770,11 +791,10 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
                 className={`flex flex-col ${isArchana ? 'items-start' : 'items-end'}`}
               >
                 <div
-                  className={`max-w-[84%] rounded-xl border px-3.5 py-2.5 text-sm ${
-                    isArchana
-                      ? 'border-neutral-200 bg-neutral-50 text-neutral-900 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100'
-                      : 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-black'
-                  }`}
+                  className={`max-w-[84%] rounded-xl border px-3.5 py-2.5 text-sm ${isArchana
+                    ? 'border-neutral-200 bg-neutral-50 text-neutral-900 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100'
+                    : 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-black'
+                    }`}
                 >
                   <p>{turn.text}</p>
                 </div>

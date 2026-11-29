@@ -77,7 +77,7 @@ export function App() {
 
       archanaClient.detectMode().then((mode) => {
         if (mode === 'server') {
-          sse = new EventSource('/api/events');
+          sse = new EventSource(archanaClient.getApiUrl('/api/events'));
           sse.addEventListener('booking_created', (ev) => {
             const b = JSON.parse(ev.data) as BookingRecord;
             setBookings((prev) => [b, ...prev.filter((x) => x.id !== b.id)]);
@@ -127,10 +127,10 @@ export function App() {
 
   const filteredBookings = searchQuery.trim()
     ? bookings.filter((b) =>
-        `${b.customerName} ${b.area} ${b.problem} ${b.phone}`
-          .toLowerCase()
-          .includes(searchQuery.toLowerCase())
-      )
+      `${b.customerName} ${b.area} ${b.problem} ${b.phone}`
+        .toLowerCase()
+        .includes(searchQuery.toLowerCase())
+    )
     : bookings;
 
   return (
@@ -156,11 +156,10 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveTab('call')}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 font-medium transition ${
-                activeTab === 'call'
-                  ? 'bg-neutral-100 text-neutral-950 dark:bg-neutral-900 dark:text-white'
-                  : 'text-neutral-600 hover:bg-neutral-100/70 dark:text-neutral-400 dark:hover:bg-neutral-900/60'
-              }`}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 font-medium transition ${activeTab === 'call'
+                ? 'bg-neutral-100 text-neutral-950 dark:bg-neutral-900 dark:text-white'
+                : 'text-neutral-600 hover:bg-neutral-100/70 dark:text-neutral-400 dark:hover:bg-neutral-900/60'
+                }`}
             >
               <PhoneCall className="h-4 w-4" />
               Demo Call Screen
@@ -171,11 +170,10 @@ export function App() {
                 setActiveTab('dashboard');
                 loadState();
               }}
-              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium transition ${
-                activeTab === 'dashboard'
-                  ? 'bg-neutral-100 text-neutral-950 dark:bg-neutral-900 dark:text-white'
-                  : 'text-neutral-600 hover:bg-neutral-100/70 dark:text-neutral-400 dark:hover:bg-neutral-900/60'
-              }`}
+              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium transition ${activeTab === 'dashboard'
+                ? 'bg-neutral-100 text-neutral-950 dark:bg-neutral-900 dark:text-white'
+                : 'text-neutral-600 hover:bg-neutral-100/70 dark:text-neutral-400 dark:hover:bg-neutral-900/60'
+                }`}
             >
               <span className="flex items-center gap-2.5">
                 <LayoutDashboard className="h-4 w-4" />
@@ -192,12 +190,11 @@ export function App() {
         <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-[11px] dark:border-neutral-800 dark:bg-neutral-950">
           <div className="flex items-center gap-1.5 font-semibold text-neutral-900 dark:text-neutral-100">
             <Radio
-              className={`h-3.5 w-3.5 ${
-                runtimeMode === 'server' &&
+              className={`h-3.5 w-3.5 ${runtimeMode === 'server' &&
                 (providers.wisprFlowConfigured || providers.whisperSttConfigured)
-                  ? 'text-emerald-500'
-                  : 'text-amber-500'
-              }`}
+                ? 'text-emerald-500'
+                : 'text-amber-500'
+                }`}
             />
             {runtimeMode === 'static_browser' ? 'Static Browser Mode' : 'Live Local Runtime'}
           </div>
@@ -225,11 +222,10 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('call')}
-                className={`rounded-md px-2.5 py-1 font-medium ${
-                  activeTab === 'call'
-                    ? 'bg-white text-neutral-950 dark:bg-neutral-800 dark:text-white'
-                    : 'text-neutral-500'
-                }`}
+                className={`rounded-md px-2.5 py-1 font-medium ${activeTab === 'call'
+                  ? 'bg-white text-neutral-950 dark:bg-neutral-800 dark:text-white'
+                  : 'text-neutral-500'
+                  }`}
               >
                 Call
               </button>
@@ -239,11 +235,10 @@ export function App() {
                   setActiveTab('dashboard');
                   loadState();
                 }}
-                className={`rounded-md px-2.5 py-1 font-medium ${
-                  activeTab === 'dashboard'
-                    ? 'bg-white text-neutral-950 dark:bg-neutral-800 dark:text-white'
-                    : 'text-neutral-500'
-                }`}
+                className={`rounded-md px-2.5 py-1 font-medium ${activeTab === 'dashboard'
+                  ? 'bg-white text-neutral-950 dark:bg-neutral-800 dark:text-white'
+                  : 'text-neutral-500'
+                  }`}
               >
                 Dashboard ({bookings.length})
               </button>

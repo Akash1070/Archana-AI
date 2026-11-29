@@ -239,11 +239,10 @@ export function OwnerDashboard({
                 return (
                   <div
                     key={day}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 ${
-                      h.closed
-                        ? 'border-neutral-200 bg-neutral-50 text-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-500'
-                        : 'border-emerald-500/25 bg-emerald-500/5 text-neutral-900 dark:text-neutral-100'
-                    }`}
+                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 ${h.closed
+                      ? 'border-neutral-200 bg-neutral-50 text-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-500'
+                      : 'border-emerald-500/25 bg-emerald-500/5 text-neutral-900 dark:text-neutral-100'
+                      }`}
                   >
                     <span className="capitalize font-medium">{day.slice(0, 3)}</span>
                     <span className="font-mono text-[11px]">
@@ -428,11 +427,10 @@ export function OwnerDashboard({
                   key={tab}
                   type="button"
                   onClick={() => setChannelTab(tab)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium capitalize transition ${
-                    channelTab === tab
-                      ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
-                      : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
-                  }`}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium capitalize transition ${channelTab === tab
+                    ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
+                    : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
+                    }`}
                 >
                   {tab === 'whatsapp' && <MessageCircle className="h-3.5 w-3.5" />}
                   {tab === 'telegram' && <TelegramIcon className="h-3.5 w-3.5" />}
@@ -478,11 +476,10 @@ export function OwnerDashboard({
               return (
                 <div
                   key={n.id}
-                  className={`rounded-xl border p-3.5 ${
-                    channelTab === 'whatsapp'
-                      ? 'border-emerald-500/25 bg-emerald-500/5'
-                      : 'border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900/50'
-                  }`}
+                  className={`rounded-xl border p-3.5 ${channelTab === 'whatsapp'
+                    ? 'border-emerald-500/25 bg-emerald-500/5'
+                    : 'border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900/50'
+                    }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-neutral-950 dark:text-neutral-50">
@@ -609,13 +606,12 @@ export function OwnerDashboard({
                     <td className="py-2.5 pr-3">
                       <div className="flex flex-wrap items-center gap-1">
                         <span
-                          className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium capitalize ${
-                            b.status === 'booked'
-                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                              : b.status === 'forwarded'
-                                ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400'
-                                : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400'
-                          }`}
+                          className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium capitalize ${b.status === 'booked'
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                            : b.status === 'forwarded'
+                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                              : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400'
+                            }`}
                         >
                           {b.status}
                         </span>

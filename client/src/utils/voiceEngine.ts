@@ -134,18 +134,17 @@ export function speakText(
   language: LanguageCode,
   onStart?: () => void,
   onEnd?: () => void,
-  useNeuralServer = true
+  ttsEndpointUrl?: string | null
 ): void {
   stopSpeaking();
   const myToken = speakToken;
 
-  if (!useNeuralServer || typeof Audio === 'undefined') {
+  if (!ttsEndpointUrl || typeof Audio === 'undefined') {
     speakWithBrowserSynthesis(text, language, myToken, onStart, onEnd);
     return;
   }
 
-  const url = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(language)}`;
-  const audio = new Audio(url);
+  const audio = new Audio(ttsEndpointUrl);
   activeAudio = audio;
   let settled = false;
 
@@ -255,19 +254,19 @@ export async function startVadRecorder(params: {
       sumSq += v * v;
     }
     const rms = Math.sqrt(sumSq / dataArray.length);
-    const visualLevel = Math.min(1, rms * 5.5);
+    const visualLevel = Math.min(1, rms * 10);
     params.onLevel(paused ? 0 : visualLevel);
 
     const now = Date.now();
     if (!paused) {
-      if (rms > 0.022) {
+      if (rms > 0.012) {
         if (!isSpeaking) {
           isSpeaking = true;
           speechStartTs = now;
           params.onSpeakingDetected?.();
         }
         lastVoiceTs = now;
-      } else if (isSpeaking && now - lastVoiceTs > 1150) {
+      } else if (isSpeaking && now - lastVoiceTs > 1100) {
         if (recorder && recorder.state === 'recording') {
           recorder.stop();
         }
@@ -316,7 +315,7 @@ export async function startVadRecorder(params: {
         }
       }
       stream.getTracks().forEach((t) => t.stop());
-      ctx.close().catch(() => {});
+      ctx.close().catch(() => { });
     },
   };
 }
@@ -409,6 +408,13 @@ export function createContinuousRecognizer(params: {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         active = false;
         params.onError('Microphone permission denied. Please allow mic access or use text input.');
+        return;
+      }
+      if (ev.error === 'network') {
+        active = false;
+        params.onError(
+          'Browser Web Speech blocked ("network" error in this browser). Open http://localhost:3000 for built-in Whisper Voice STT, use Google Chrome, or type below.'
+        );
         return;
       }
       params.onError(ev.error || 'speech_error');

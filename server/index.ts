@@ -64,7 +64,11 @@ export function createArchanaServer(dbPath?: string) {
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeaders);
-  app.use(cors());
+  app.use((_req, res, next) => {
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    next();
+  });
+  app.use(cors({ exposedHeaders: ['X-Archana-Voice'] }));
   app.use(express.json({ limit: '64kb' }));
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 
