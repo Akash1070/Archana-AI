@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
 [![Wispr Flow](https://img.shields.io/badge/STT-Wispr%20Flow%20API-F97316?style=for-the-badge)](#wispr-flow--dual-engine-architecture)
 
-[**Try Live Demo →**](https://akash1070.github.io/Archana-AI/) · [**Pitch Deck PDF →**](https://github.com/Akash1070/Archana-AI/blob/main/Archana_Pitch_Deck.pdf)
+[**Try Live Demo →**](https://akash1070.github.io/Archana-AI/) · [**Pitch Deck PDF →**](https://github.com/Akash1070/Archana-AI/blob/main/Archana%20AI%20Pitch%20Deck.pdf)
 
 </div>
 
