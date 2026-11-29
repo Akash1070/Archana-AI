@@ -95,7 +95,7 @@ export async function dispatchOwnerNotifications(params: {
   }
 
   if (prefs.enableTelegram) {
-    const chatId = prefs.telegramChatId || config.telegramChatId;
+    const chatId = config.telegramChatId?.trim() || prefs.telegramChatId;
     if (config.telegramBotToken && chatId) {
       try {
         const res = await fetch(
@@ -134,7 +134,7 @@ export async function dispatchOwnerNotifications(params: {
   }
 
   if (prefs.enableEmail) {
-    const recipientEmail = prefs.ownerEmail || config.ownerEmail;
+    const recipientEmail = config.ownerEmail?.trim() || prefs.ownerEmail;
     if (config.smtpHost && config.smtpUser && config.smtpPass && recipientEmail) {
       try {
         const transporter = nodemailer.createTransport({
