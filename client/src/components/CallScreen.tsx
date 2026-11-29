@@ -22,6 +22,7 @@ import type {
   TranscriptTurn,
 } from '../../../shared/types.js';
 import type { LangPreference } from '../../../shared/dialogueCore.js';
+import { InterruptionManager } from '../../../shared/interruptionManager.js';
 import { archanaClient } from '../utils/apiClient.js';
 import {
   createContinuousRecognizer,
@@ -128,12 +129,14 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
   const [silenceTimersEnabled, setSilenceTimersEnabled] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [outcomeBanner, setOutcomeBanner] = useState<string | null>(null);
+  const [bargeInCount, setBargeInCount] = useState(0);
 
   const callIdRef = useRef<string | null>(null);
   const statusRef = useRef<CallStatus>('idle');
   const speechLangRef = useRef<UiSpeechLang>('auto');
   const ttsEnabledRef = useRef<boolean>(true);
   const simulateLowConfRef = useRef<boolean>(false);
+  const interruptionRef = useRef(new InterruptionManager({ minWordsForInterruption: 2 }));
 
   const continuousRecRef = useRef<ContinuousRecognizerHandle | null>(null);
   const vadRecRef = useRef<VadRecorderHandle | null>(null);
@@ -282,17 +285,20 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
     if (ttsEnabledRef.current) {
       setMicPaused(true);
       setStatus(data.status === 'handing_off' ? 'handing_off' : 'speaking');
-      const ttsUrl =
+      const agentTurnId = interruptionRef.current.beginAgentTurn();
+      const ttsUrlBuilder =
         runtimeMode === 'server'
-          ? archanaClient.getApiUrl(
-              `/api/tts?text=${encodeURIComponent(data.reply)}&lang=${encodeURIComponent(data.replyLanguage)}`
-            )
+          ? (chunkText: string) =>
+              archanaClient.getApiUrl(
+                `/api/tts?text=${encodeURIComponent(chunkText)}&lang=${encodeURIComponent(data.replyLanguage)}`
+              )
           : null;
       speakText(
         data.reply,
         data.replyLanguage,
         () => {},
         () => {
+          interruptionRef.current.endAgentTurn(agentTurnId);
           const nextStatus: CallStatus = data.ended
             ? data.status === 'handing_off'
               ? 'handing_off'
@@ -304,7 +310,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
             armSilenceTimers(data.callId);
           }
         },
-        ttsUrl
+        ttsUrlBuilder
       );
     } else {
       setStatus(data.ended ? data.status : 'listening');
@@ -438,6 +444,8 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
     setErrorMsg(null);
     setOutcomeBanner(null);
     silenceWarnedRef.current = false;
+    interruptionRef.current.reset();
+    setBargeInCount(0);
     stopSpeaking();
     cleanupAudio();
     clearSilenceTimers();
@@ -469,6 +477,13 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
   async function sendUtterance(text: string, overrideConf?: number, explicitCallId?: string) {
     const activeId = explicitCallId || callIdRef.current;
     if (!activeId || !text.trim() || statusRef.current === 'ended') return;
+    if (statusRef.current === 'speaking') {
+      const check = interruptionRef.current.evaluateTranscript(text);
+      if (check.reason === 'backchannel_ignored') {
+        return;
+      }
+      setBargeInCount(interruptionRef.current.getStats().bargeInCount);
+    }
     silenceWarnedRef.current = false;
     stopSpeaking();
     setMicPaused(true);
@@ -510,6 +525,8 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
     }
 
     if (status === 'speaking') {
+      interruptionRef.current.invalidateCurrentTurn();
+      setBargeInCount((c) => c + 1);
       stopSpeaking();
       setMicPaused(false);
       setStatus('listening');
@@ -934,15 +951,22 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
             <div className="flex items-center gap-1.5 font-semibold text-neutral-900 dark:text-neutral-100">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
               Active Voice &amp; AI Runtime
+              {bargeInCount > 0 && (
+                <span className="ml-auto rounded border border-neutral-200 px-1.5 py-0.2 font-mono text-[10px] text-neutral-500 dark:border-neutral-800">
+                  Barge-ins: {bargeInCount}
+                </span>
+              )}
             </div>
             <p className="mt-1">
               {runtimeMode === 'static_browser'
                 ? 'In-browser Bharat NLU engine (GitHub Pages static demo).'
                 : providers.wisprFlowConfigured
-                  ? 'Wispr Flow WS STT + Neural Voice + Groq LLM active.'
-                  : providers.whisperSttConfigured
-                    ? 'Groq Whisper Large V3 Turbo STT + Indian Neural TTS + Conversational LLM active.'
-                    : 'Edge Indian Neural TTS + Debounced Web Speech + Bharat NLU active (Zero-Key).'}
+                  ? 'Wispr Flow WS STT + Chunked Neural TTS + Groq LLM active.'
+                  : providers.sarvamConfigured
+                    ? 'Sarvam AI Bharat STT/TTS + Conversational LLM active.'
+                    : providers.whisperSttConfigured
+                      ? 'Groq Whisper Large V3 Turbo STT + Chunked Indian Neural TTS + Conversational LLM active.'
+                      : 'Edge Indian Neural TTS + Debounced Web Speech + Bharat NLU active (Zero-Key).'}
             </p>
           </div>
         </SpotlightCard>

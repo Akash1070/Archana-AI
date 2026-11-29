@@ -13,20 +13,12 @@ import { DialogueManager } from './dialogueManager.js';
 import { dispatchOwnerNotifications } from './notifier.js';
 import { createIpRateLimiter, securityHeaders } from './rateLimit.js';
 import { transcribeAudioBuffer } from './stt.js';
+import { createTelephonyHandler } from './telephony.js';
 import { synthesizeSpeechMp3 } from './tts.js';
 import { createWisprFlowSession, type WisprSessionHandle } from './wisprFlowClient.js';
 
 function sanitizeLangPref(val: unknown): LangPreference {
   return val === 'gu' || val === 'hi' || val === 'en' ? val : 'auto';
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
 }
 
 function sanitizeNotificationSettings(
@@ -212,8 +204,8 @@ export function createArchanaServer(dbPath?: string) {
         res.status(400).json({ error: 'text required' });
         return;
       }
-      const { audio, voice } = await synthesizeSpeechMp3(text, lang);
-      res.setHeader('Content-Type', 'audio/mpeg');
+      const { audio, voice, contentType } = await synthesizeSpeechMp3(text, lang);
+      res.setHeader('Content-Type', contentType);
       res.setHeader('X-Archana-Voice', voice);
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.send(audio);
@@ -292,52 +284,16 @@ export function createArchanaServer(dbPath?: string) {
     }
   });
 
-  // Real Telephony Webhook (Twilio / Exotel / Vapi compatible inbound voice gateway)
-  app.post('/api/telephony/inbound', mutateLimiter, async (req, res) => {
-    const body = (req.body || {}) as Record<string, string>;
-    const callSid = body.CallSid || body.CallUUID || `tel-${Date.now()}`;
-    const speech = (body.SpeechResult || body.Transcript || '').trim();
-    const fromPhone = (body.From || body.Caller || '').trim();
-    const actionUrl = '/api/telephony/inbound';
+  // Multi-provider Indian Telephony Gateways (Exotel, Plivo, Twilio compatible)
+  const twilioHandler = createTelephonyHandler('twilio', dialogue, telephonyCallMap);
+  const exotelHandler = createTelephonyHandler('exotel', dialogue, telephonyCallMap);
+  const plivoHandler = createTelephonyHandler('plivo', dialogue, telephonyCallMap);
 
-    let internalCallId = telephonyCallMap.get(callSid);
-    let replyText = '';
-    let ended = false;
-    let replyLang: LanguageCode = 'gu';
-
-    if (!internalCallId || !speech) {
-      const start = dialogue.startCall('caller', undefined, 'auto');
-      internalCallId = start.callId;
-      telephonyCallMap.set(callSid, internalCallId);
-      const sess = dialogue.getSession(internalCallId);
-      if (sess && fromPhone) {
-        const cleanDigits = fromPhone.replace(/\D/g, '').slice(-10);
-        if (/^[6-9]\d{9}$/.test(cleanDigits)) {
-          sess.fields.phone = cleanDigits;
-        }
-      }
-      replyText = start.reply;
-      replyLang = start.replyLanguage;
-    } else {
-      const turn = await dialogue.processTurn({
-        callId: internalCallId,
-        text: speech,
-        confidence: Number(body.Confidence || 0.9),
-      });
-      replyText = turn.reply;
-      ended = turn.ended;
-      replyLang = turn.replyLanguage;
-      if (ended) telephonyCallMap.delete(callSid);
-    }
-
-    const sayLang = replyLang === 'hi' ? 'hi-IN' : replyLang === 'gu' ? 'gu-IN' : 'en-IN';
-    const twiml = ended
-      ? `<?xml version="1.0" encoding="UTF-8"?><Response><Say language="${sayLang}">${escapeXml(replyText)}</Say><Hangup/></Response>`
-      : `<?xml version="1.0" encoding="UTF-8"?><Response><Gather input="speech" language="en-IN" speechTimeout="auto" action="${actionUrl}" method="POST"><Say language="${sayLang}">${escapeXml(replyText)}</Say></Gather></Response>`;
-
-    res.setHeader('Content-Type', 'text/xml');
-    res.send(twiml);
-  });
+  app.post('/api/telephony/inbound', mutateLimiter, twilioHandler);
+  app.post('/api/telephony/twilio', mutateLimiter, twilioHandler);
+  app.post('/api/telephony/exotel', mutateLimiter, exotelHandler);
+  app.get('/api/telephony/exotel', mutateLimiter, exotelHandler);
+  app.post('/api/telephony/plivo', mutateLimiter, plivoHandler);
 
   app.post('/api/call/silence', mutateLimiter, async (req, res) => {
     try {

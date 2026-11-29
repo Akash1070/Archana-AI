@@ -1,4 +1,5 @@
 import type { LanguageCode } from '../../../shared/types.js';
+import { splitSentencesForStreaming } from '../../../shared/interruptionManager.js';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -126,49 +127,95 @@ function speakWithBrowserSynthesis(
 }
 
 /**
- * Speaks text using server-side Neural Indian TTS (Microsoft Edge Neural Voices)
- * when available, automatically falling back to ranked browser voices if offline.
+ * Streams text as ordered sentence chunks using server-side Neural Indian TTS
+ * (playing sentence 1 while pre-fetching subsequent sentences in parallel),
+ * automatically falling back to ranked browser voices if offline.
  */
 export function speakText(
   text: string,
   language: LanguageCode,
   onStart?: () => void,
   onEnd?: () => void,
-  ttsEndpointUrl?: string | null
+  ttsBaseUrlBuilder?: ((chunkText: string) => string) | null
 ): void {
   stopSpeaking();
   const myToken = speakToken;
 
-  if (!ttsEndpointUrl || typeof Audio === 'undefined') {
+  if (!ttsBaseUrlBuilder || typeof Audio === 'undefined') {
     speakWithBrowserSynthesis(text, language, myToken, onStart, onEnd);
     return;
   }
 
-  const audio = new Audio(ttsEndpointUrl);
-  activeAudio = audio;
-  let settled = false;
-
-  const fallback = () => {
-    if (settled || myToken !== speakToken) return;
-    settled = true;
-    activeAudio = null;
-    speakWithBrowserSynthesis(text, language, myToken, onStart, onEnd);
-  };
-
-  audio.onplay = () => {
-    if (myToken === speakToken) onStart?.();
-  };
-
-  audio.onended = () => {
-    if (settled || myToken !== speakToken) return;
-    settled = true;
-    activeAudio = null;
+  const chunks = splitSentencesForStreaming(text);
+  if (chunks.length === 0) {
     onEnd?.();
+    return;
+  }
+
+  const prefetchedUrls: Array<Promise<string | null>> = chunks.map(async (chunk) => {
+    try {
+      const res = await fetch(ttsBaseUrlBuilder(chunk));
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (myToken !== speakToken) return null;
+      return URL.createObjectURL(blob);
+    } catch {
+      return null;
+    }
+  });
+
+  let started = false;
+  const playQueue = async () => {
+    for (let i = 0; i < prefetchedUrls.length; i++) {
+      if (myToken !== speakToken) return;
+      const objUrl = await prefetchedUrls[i];
+      if (myToken !== speakToken) {
+        if (objUrl) URL.revokeObjectURL(objUrl);
+        return;
+      }
+
+      if (!objUrl) {
+        // Fallback to browser synthesis for remaining sentences cleanly
+        const remaining = chunks.slice(i).join(' ');
+        speakWithBrowserSynthesis(
+          remaining,
+          language,
+          myToken,
+          started ? undefined : onStart,
+          onEnd
+        );
+        return;
+      }
+
+      await new Promise<void>((resolve) => {
+        const audio = new Audio(objUrl);
+        activeAudio = audio;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          URL.revokeObjectURL(objUrl);
+          if (activeAudio === audio) activeAudio = null;
+          resolve();
+        };
+        audio.onplay = () => {
+          if (myToken === speakToken && !started) {
+            started = true;
+            onStart?.();
+          }
+        };
+        audio.onended = finish;
+        audio.onerror = finish;
+        audio.play().catch(finish);
+      });
+    }
+
+    if (myToken === speakToken) {
+      onEnd?.();
+    }
   };
 
-  audio.onerror = fallback;
-
-  audio.play().catch(fallback);
+  void playQueue();
 }
 
 export interface VadRecorderHandle {

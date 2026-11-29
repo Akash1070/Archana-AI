@@ -3,6 +3,10 @@ import { ArchanaStore, addDays, formatLocalDate } from '../server/db.js';
 import { DialogueManager } from '../server/dialogueManager.js';
 import { fuzzyMatchFromText } from '../server/fuzzyMatch.js';
 import { createArchanaServer } from '../server/index.js';
+import {
+  InterruptionManager,
+  splitSentencesForStreaming,
+} from '../shared/interruptionManager.js';
 
 function makeManager(now = new Date('2026-11-29T10:00:00+05:30')) {
   const store = new ArchanaStore(':memory:');
@@ -62,6 +66,8 @@ describe('Archana AI — Core Acceptance & Edge Case Suite', () => {
     expect(t4.ended).toBe(true);
     expect(t4.outcome).toBe('booked');
     expect(t4.reply).toContain('Dhanyavaad');
+    expect(t4.callLog.summary).toContain('Ramesh');
+    expect(t4.callLog.summary).toContain('Manjalpur');
 
     const bookings = store.listBookings();
     expect(bookings.some((b) => b.customerName === 'Ramesh' && b.area === 'Manjalpur')).toBe(true);
@@ -308,9 +314,50 @@ describe('Archana AI — Core Acceptance & Edge Case Suite', () => {
       const twimlText = await twimlRes.text();
       expect(twimlText).toContain('<Response>');
       expect(twimlText).toContain('Patel Cooling Services');
+
+      const exotelRes = await fetch(`http://127.0.0.1:${port}/api/telephony/exotel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ CallSid: 'EX991', From: '+919825098250' }),
+      });
+      expect(exotelRes.status).toBe(200);
+      const exotelJson = (await exotelRes.json()) as { provider: string; nextAction: string };
+      expect(exotelJson.provider).toBe('exotel');
+      expect(exotelJson.nextAction).toBe('gather');
+
+      const plivoRes = await fetch(`http://127.0.0.1:${port}/api/telephony/plivo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'CallUUID=PL123&From=%2B919876543210',
+      });
+      expect(plivoRes.status).toBe(200);
+      expect(await plivoRes.text()).toContain('<GetInput');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('filters backchannels while honoring genuine voice barge-in & sentence chunking', () => {
+    const im = new InterruptionManager({ minWordsForInterruption: 2 });
+    const t1 = im.beginAgentTurn();
+    expect(im.isActiveTurn(t1)).toBe(true);
+
+    // Casual backchannels during agent speech should NOT interrupt
+    expect(im.evaluateTranscript('haan').reason).toBe('backchannel_ignored');
+    expect(im.evaluateTranscript('ok').reason).toBe('backchannel_ignored');
+    expect(im.isActiveTurn(t1)).toBe(true);
+
+    // Real barge-in phrase or 2+ words invalidates active turn cleanly
+    const interrupt = im.evaluateTranscript('Nahi time change karo');
+    expect(interrupt.shouldInterrupt).toBe(true);
+    expect(interrupt.reason).toBe('genuine_barge_in');
+    expect(im.isActiveTurn(t1)).toBe(false);
+    expect(im.getStats().bargeInCount).toBe(1);
+
+    const chunks = splitSentencesForStreaming(
+      'Namaste, Patel Cooling Services. Hu Archana bolu chhu. Tamne shu madad joiye?'
+    );
+    expect(chunks.length).toBe(3);
   });
 
   it('switches language dynamically (gu -> en, explicit hi/en start & mid-call switch)', async () => {

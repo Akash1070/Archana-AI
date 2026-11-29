@@ -70,6 +70,7 @@ export function OwnerDashboard({
   const [savedNotice, setSavedNotice] = useState(false);
   const [testingAlert, setTestingAlert] = useState(false);
   const [testAlertStatus, setTestAlertStatus] = useState<string | null>(null);
+  const [telephonyProvider, setTelephonyProvider] = useState<'exotel' | 'twilio' | 'plivo'>('exotel');
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
   useEffect(() => {
@@ -119,8 +120,8 @@ export function OwnerDashboard({
 
   const webhookUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/api/telephony/inbound`
-      : 'http://localhost:3000/api/telephony/inbound';
+      ? `${window.location.origin}/api/telephony/${telephonyProvider}`
+      : `http://localhost:3000/api/telephony/${telephonyProvider}`;
 
   function copyWebhookUrl() {
     navigator.clipboard?.writeText(webhookUrl);
@@ -386,24 +387,42 @@ export function OwnerDashboard({
 
             {/* Connect Real Phone Number / Call Forwarding Gateway */}
             <div className="mt-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
-                  Connect Real Shop Phone (Exotel / Twilio)
+                  Connect Real Shop Phone
                 </span>
-                <button
-                  type="button"
-                  onClick={copyWebhookUrl}
-                  className="inline-flex items-center gap-1 rounded border border-neutral-200 bg-white px-2 py-0.5 font-mono text-[10px] text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-black dark:text-neutral-300"
-                >
-                  <Copy className="h-2.5 w-2.5" />
-                  {copiedWebhook ? 'Copied!' : 'Copy Webhook'}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <div className="inline-flex rounded border border-neutral-200 bg-white p-0.5 text-[10px] font-mono dark:border-neutral-800 dark:bg-black">
+                    {(['exotel', 'twilio', 'plivo'] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setTelephonyProvider(p)}
+                        className={`rounded px-1.5 py-0.5 uppercase transition ${
+                          telephonyProvider === p
+                            ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
+                            : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copyWebhookUrl}
+                    className="inline-flex items-center gap-1 rounded border border-neutral-200 bg-white px-2 py-0.5 font-mono text-[10px] text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-black dark:text-neutral-300"
+                  >
+                    <Copy className="h-2.5 w-2.5" />
+                    {copiedWebhook ? 'Copied!' : 'Copy'}
+                  </button>
+                </div>
               </div>
               <div className="mt-1.5 truncate rounded border border-neutral-200 bg-white px-2 py-1 font-mono text-[10px] text-neutral-700 dark:border-neutral-800 dark:bg-black dark:text-neutral-300">
                 POST {webhookUrl}
               </div>
               <p className="mt-1.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
-                Forward unanswered calls from your shop SIM (<code className="font-mono">**67*DID#</code>) to your Exotel/Twilio number pointed at this webhook — Archana answers live calls directly.
+                Forward unanswered calls from your shop SIM (<code className="font-mono">**67*DID#</code>) to your {telephonyProvider.charAt(0).toUpperCase() + telephonyProvider.slice(1)} number pointed at this endpoint — Archana answers live calls directly.
               </p>
             </div>
           </form>
@@ -673,6 +692,11 @@ export function OwnerDashboard({
                     {log.outcome} • {Math.round(log.avgConfidence * 100)}% conf •{' '}
                     {log.transcript.length} turns
                   </div>
+                  {log.summary && (
+                    <div className="mt-1 line-clamp-1 text-[11px] text-neutral-600 dark:text-neutral-400">
+                      {log.summary}
+                    </div>
+                  )}
                 </div>
                 <ExternalLink className="h-3.5 w-3.5 text-neutral-400" />
               </button>

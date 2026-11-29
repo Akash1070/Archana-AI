@@ -120,6 +120,7 @@ export interface CallLogRecord {
   outcome: CallOutcome;
   needsAttention: boolean;
   attentionReason?: string;
+  summary?: string;
   startedAt: string;
   endedAt?: string;
 }
@@ -128,6 +129,7 @@ export interface ProviderStatus {
   wisprFlowConfigured: boolean;
   llmConfigured: boolean;
   whisperSttConfigured?: boolean;
+  sarvamConfigured?: boolean;
   telegramConfigured: boolean;
   emailConfigured: boolean;
   whatsappWebhookConfigured: boolean;

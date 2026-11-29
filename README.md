@@ -116,30 +116,36 @@ Visit **[https://akash1070.github.io/Archana-AI/](https://akash1070.github.io/Ar
 
 | Capability | What Archana Does |
 |---|---|
-| **Gujarati-First Greeting** | Picks up as *Patel Cooling Services* in Gujarati and switches seamlessly to Hindi, English, or mixed speech per turn. |
+| **Human Neural Streaming TTS** | Streams sentence-chunked Indian Neural Voices (`NeerjaExpressive`, `Swara`, `Dhwani`) with parallel pre-fetch for natural cadence and low Time-To-First-Audio (zero keys required; optional **Sarvam AI Bulbul** boost). |
+| **Multilingual Voice Capture** | Built-in **VAD + Groq Whisper Large V3 Turbo** (`/api/stt`), **Wispr Flow WS**, optional **Sarvam Saarika**, and debounced Web Speech fallback across Gujarati, Hindi, Hinglish & English. |
+| **Smart Interruption & Barge-In** | Filters accidental caller backchannels (`"hmm"`, `"haan"`, `"ok"`, `"ji"`) while interrupting cleanly on real barge-ins (`"nahi"`, `"stop"`, `>= 2` words). |
+| **Dynamic Language Switching** | Switch between `Auto-Detect`, `hi-IN`, `gu-IN`, and `en-IN` before or mid-call; Archana adapts immediately. |
 | **Phonetic Fuzzy Area Match** | Normalizes accents (`Manjalpoor` → `Manjalpur`); spells back to confirm if `< 80%` match; offers owner callback outside service areas. |
 | **Smart Slot & Conflict Engine** | Checks live hours (`Mon–Sat 9am–7pm`) & existing bookings; offers **2 nearest free slots** on conflicts. |
 | **Single-Field Readback Fix** | Saying *"Nahi, time 4 baje karo"* updates only the time without restarting the conversation. |
-| **Noisy Street & Silence Guards** | `< 0.6` STT confidence prompts retry once, then logs a `Needs attention` callback; handles 5s/15s silence & instant **barge-in**. |
-| **Multi-Channel Owner Alerts** | Dispatches booking cards & clickable transcript links to **WhatsApp** (webhook + 1-click `wa.me`), **Telegram Bot API**, and **Email (SMTP)**. |
+| **Real Shop Phone & Telephony** | Editable Shop Helpline number + native webhooks for **Exotel**, **Twilio**, and **Plivo** (`/api/telephony/exotel`, `/twilio`, `/plivo`) for SIM call forwarding (`**67*DID#`). |
+| **Post-Call Summaries & Alerts** | Generates crisp 1-sentence call summaries and dispatches instant alerts across **WhatsApp**, **Telegram**, and **Email (SMTP)**. |
 | **Owner Voice Mode** | Spoken commands like *"Kal dukaan band rahegi"*, *"Sunday ko 10 se 2 khula rakho"*, or *"Naya service add karo: geyser repair"* update the live profile immediately. |
 
 ---
 
-## Wispr Flow & Dual-Engine Architecture
+## Real-Time Voice & Telephony Architecture
 
 ```text
-Caller Mic / Audio ──► [ Wispr Flow 16kHz WS Proxy + Business Dictionary ] (if WISPR_FLOW_API_KEY set)
-                   └─► [ Browser Web Speech API (gu-IN / hi-IN / en-IN)  ] (Zero-Key fallback)
-                                       │
-                                       ▼
-                   [ Shared Bharat Multilingual NLU + Optional LLM Boost ]
-                                       │
-                                       ▼
-          [ SQLite / Local Store + Slot Tool Engine + Multi-Channel Notifier ]
-                   ├──► WhatsApp (Webhook / Simulated + wa.me)
-                   ├──► Telegram Bot API
-                   └──► SMTP Email + Live Owner Dashboard (SSE)
+Shop Phone (Exotel / Twilio / Plivo) ──► [ /api/telephony/{exotel|twilio|plivo} ]
+Browser Mic / Call Console           ──► [ Wispr Flow WS | VAD + Whisper STT | Sarvam Saarika ]
+                                                    │
+                                                    ▼
+                    [ InterruptionManager + Bharat Multilingual NLU + Optional LLM Boost ]
+                                                    │
+                                                    ▼
+          [ Sentence-Chunked Neural TTS (Edge Neural / Sarvam Bulbul) + Post-Call Summary ]
+                                                    │
+                                                    ▼
+           [ SQLite / Local Store + Slot Tool Engine + Multi-Channel Alert Dispatcher ]
+                    ├──► WhatsApp (Webhook / Simulated + 1-click wa.me)
+                    ├──► Telegram Bot API
+                    └──► SMTP Email + Live Owner Dashboard (SSE)
 ```
 
 ---
@@ -150,8 +156,9 @@ Copy `.env.example` to `.env` only if you want to connect live external credenti
 
 | Variable | Purpose | Behavior When Unset |
 |---|---|---|
-| `WISPR_FLOW_API_KEY` | Streaming 16kHz PCM WebSocket STT with dictionary context | Browser Web Speech API + quick scenario runner |
-| `LLM_API_KEY` / `LLM_BASE_URL` | OpenAI-compatible NLU tool-calling boost | Built-in deterministic Bharat NLU (< 20 ms) |
+| `WISPR_FLOW_API_KEY` | Streaming 16kHz PCM WebSocket STT with dictionary context | Uses Groq Whisper VAD, Sarvam, or Browser Speech |
+| `LLM_API_KEY` / `LLM_BASE_URL` | Conversational LLM NLU & Whisper Large V3 Turbo STT (`groq` / `openai`) | Built-in deterministic Bharat NLU (< 20 ms) + Web Speech |
+| `SARVAM_API_KEY` | Optional native Bharat STT (`saarika:v2`) & TTS (`bulbul:v2`) | Uses Zero-Key Edge Indian Neural Voices (`Neerja`/`Swara`/`Dhwani`) |
 | `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID` | Live Telegram Bot owner notifications | Simulated live in Owner Dashboard Telegram tab |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `OWNER_EMAIL` | Live SMTP Email owner alerts | Simulated live in Owner Dashboard Email tab |
 | `WHATSAPP_WEBHOOK_URL` | Live WhatsApp Cloud API / webhook bridge | Simulated live + 1-click `wa.me` send link |
@@ -191,7 +198,7 @@ Yes. Running <code>docker compose up --build</code> with no <code>.env</code> fi
 
 ```bash
 npm run typecheck   # TypeScript strict check (client + server + shared)
-npm test            # 12 automated acceptance & edge-case tests (Vitest)
+npm test            # Automated acceptance, telephony, interruption & NLU tests (Vitest)
 npm run build       # Production Vite + Node.js build
 ```
 

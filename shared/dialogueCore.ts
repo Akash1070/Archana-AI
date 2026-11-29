@@ -59,20 +59,20 @@ export interface ActiveCallSession {
   dominantLang: 'gu' | 'hi' | 'en';
   languagePreference: LangPreference;
   expectedField:
-    | 'name'
-    | 'phone'
-    | 'problem'
-    | 'area'
-    | 'day'
-    | 'time'
-    | 'confirm'
-    | 'confirm_area'
-    | 'confirm_out_of_area'
-    | 'choose_slot'
-    | 'which_field'
-    | 'owner_command'
-    | 'owner_confirm'
-    | null;
+  | 'name'
+  | 'phone'
+  | 'problem'
+  | 'area'
+  | 'day'
+  | 'time'
+  | 'confirm'
+  | 'confirm_area'
+  | 'confirm_out_of_area'
+  | 'choose_slot'
+  | 'which_field'
+  | 'owner_command'
+  | 'owner_confirm'
+  | null;
   fields: ExtractedFields;
   pendingAreaCandidate?: string;
   offeredSlots?: SlotCandidate[];
@@ -106,7 +106,7 @@ export class DialogueCore {
     private dispatchNotification: NotificationDispatcher,
     private llmEnhancer?: LlmEnhancer,
     private onEvent?: (event: string, data: unknown) => void
-  ) {}
+  ) { }
 
   startCall(
     mode: 'caller' | 'owner' = 'caller',
@@ -122,15 +122,15 @@ export class DialogueCore {
     const greeting =
       mode === 'caller'
         ? this.pickReply(initialLang, {
-            gu: `Namaste, ${business.name}. Hu Archana, emna assistant. Tamne shu madad joiye?`,
-            hi: `Namaste, ${business.name}. Main Archana bol rahi hoon, bataiye kaise madad kar sakti hoon?`,
-            en: `Hello, ${business.name}. This is Archana, how can I help you today?`,
-          })
+          gu: `Namaste, ${business.name}. Hu Archana, emna assistant. Tamne shu madad joiye?`,
+          hi: `Namaste, ${business.name}. Main Archana bol rahi hoon, bataiye kaise madad kar sakti hoon?`,
+          en: `Hello, ${business.name}. This is Archana, how can I help you today?`,
+        })
         : this.pickReply(initialLang, {
-            gu: `Namaste Owner ji. Hu Archana. ${business.name} ma shu badlav karvo chhe?`,
-            hi: `Namaste Owner ji. Main Archana. ${business.name} mein kya update karna hai?`,
-            en: `Hello Owner. This is Archana. What would you like to update for ${business.name}?`,
-          });
+          gu: `Namaste Owner ji. Hu Archana. ${business.name} ma shu badlav karvo chhe?`,
+          hi: `Namaste Owner ji. Main Archana. ${business.name} mein kya update karna hai?`,
+          en: `Hello Owner. This is Archana. What would you like to update for ${business.name}?`,
+        });
 
     const session: ActiveCallSession = {
       callId,
@@ -215,9 +215,9 @@ export class DialogueCore {
       business,
       expectedField:
         session.expectedField === 'owner_command' ||
-        session.expectedField === 'owner_confirm' ||
-        session.expectedField === 'confirm_out_of_area' ||
-        session.expectedField === 'which_field'
+          session.expectedField === 'owner_confirm' ||
+          session.expectedField === 'confirm_out_of_area' ||
+          session.expectedField === 'which_field'
           ? null
           : session.expectedField,
       now,
@@ -585,15 +585,15 @@ export class DialogueCore {
       const opt2 = alternatives[1]?.label;
       const msg = opt2
         ? this.pickReply(session.dominantLang, {
-            gu: `Te samay bandh ya book chhe. ${opt1} ke ${opt2} chaalse?`,
-            hi: `Wo samay available nahi hai. ${opt1} ya ${opt2} chalega?`,
-            en: `That slot is unavailable. Would ${opt1} or ${opt2} work?`,
-          })
+          gu: `Te samay bandh ya book chhe. ${opt1} ke ${opt2} chaalse?`,
+          hi: `Wo samay available nahi hai. ${opt1} ya ${opt2} chalega?`,
+          en: `That slot is unavailable. Would ${opt1} or ${opt2} work?`,
+        })
         : this.pickReply(session.dominantLang, {
-            gu: `Te samay available nathi. ${opt1} chaalse?`,
-            hi: `Wo samay available nahi hai. ${opt1} chalega?`,
-            en: `That slot is unavailable. Would ${opt1} work?`,
-          });
+          gu: `Te samay available nathi. ${opt1} chaalse?`,
+          hi: `Wo samay available nahi hai. ${opt1} chalega?`,
+          en: `That slot is unavailable. Would ${opt1} work?`,
+        });
       return this.replyContinue(session, msg, session.dominantLang, false, t0);
     }
 
@@ -968,6 +968,28 @@ export class DialogueCore {
     };
   }
 
+  private buildCallSummary(
+    session: ActiveCallSession,
+    outcome: CallLogRecord['outcome'],
+    attentionReason?: string
+  ): string | undefined {
+    if (outcome === 'in_progress') return undefined;
+    const f = session.fields;
+    const langs = Array.from(session.detectedLanguages).join('+') || session.dominantLang;
+    if (session.mode === 'owner') {
+      const lastArchana = [...session.transcript].reverse().find((t) => t.speaker === 'archana');
+      return `Owner Voice Update (${langs}): ${lastArchana?.text || 'Business settings updated.'}`;
+    }
+    if (outcome === 'booked') {
+      const slot = f.day ? `${f.day}${f.time ? ` ${formatTime12h(f.time)}` : ''}` : 'scheduled slot';
+      return `Booked ${f.problem || 'service'} in ${f.area || 'service area'} for ${slot} (${f.name || 'Caller'}, ${f.phone || 'no phone'}; lang: ${langs}).`;
+    }
+    if (outcome === 'forwarded') {
+      return `Forwarded call to owner${attentionReason ? ` (${attentionReason})` : ''} for ${f.name || 'Caller'} in ${f.area || 'unspecified area'} (lang: ${langs}).`;
+    }
+    return `Logged callback for ${f.name || 'Caller'}${f.area ? ` in ${f.area}` : ''}${attentionReason ? ` — ${attentionReason}` : ''} (lang: ${langs}).`;
+  }
+
   private persistSession(
     session: ActiveCallSession,
     outcome: CallLogRecord['outcome'],
@@ -977,11 +999,11 @@ export class DialogueCore {
     const avgConfidence =
       session.confidenceScores.length > 0
         ? Number(
-            (
-              session.confidenceScores.reduce((a, b) => a + b, 0) /
-              session.confidenceScores.length
-            ).toFixed(2)
-          )
+          (
+            session.confidenceScores.reduce((a, b) => a + b, 0) /
+            session.confidenceScores.length
+          ).toFixed(2)
+        )
         : 1;
 
     const record: CallLogRecord = {
@@ -995,6 +1017,7 @@ export class DialogueCore {
       outcome,
       needsAttention,
       attentionReason,
+      summary: this.buildCallSummary(session, outcome, attentionReason),
       startedAt: session.startedAt,
       endedAt: outcome === 'in_progress' ? undefined : new Date().toISOString(),
     };

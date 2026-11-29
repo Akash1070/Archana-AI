@@ -40,6 +40,7 @@ export async function dispatchOwnerNotifications(params: {
     ? `\n⚠️ Needs Attention${reason ? `: ${reason}` : ''}`
     : '';
 
+  const callSummary = store.getCallLog(callId)?.summary;
   const messageBody =
     [
       `${statusEmoji} ${statusTitle} — ${business.name}`,
@@ -48,6 +49,7 @@ export async function dispatchOwnerNotifications(params: {
       `Area: ${booking.area || 'Not specified'}`,
       `Problem: ${booking.problem || 'General inquiry'}`,
       `Slot: ${slotDisplay}`,
+      ...(callSummary ? [`Summary: ${callSummary}`] : []),
       `Transcript: ${transcriptUrl}`,
     ].join('\n') + attentionLine;
 

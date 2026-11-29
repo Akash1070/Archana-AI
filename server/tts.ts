@@ -1,5 +1,7 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import type { LanguageCode } from '../shared/types.js';
+import { config } from './config.js';
+import { synthesizeWithSarvam } from './sarvamClient.js';
 
 const CACHE_LIMIT = 80;
 const audioCache = new Map<string, Buffer>();
@@ -98,22 +100,29 @@ async function synthWithVoice(voice: string, text: string): Promise<Buffer> {
 }
 
 /**
- * Synthesizes warm, human-sounding Indian neural speech (MP3) with zero API keys required.
+ * Synthesizes warm, human-sounding Indian neural speech with zero API keys required.
+ * Uses Sarvam AI Bulbul optionally when SARVAM_API_KEY is set, falling back seamlessly
+ * to free Edge Indian Neural Voices.
  */
 export async function synthesizeSpeechMp3(
   rawText: string,
   lang: LanguageCode = 'hi'
-): Promise<{ audio: Buffer; voice: string }> {
+): Promise<{ audio: Buffer; voice: string; contentType: string }> {
   const spokenText = polishIndianProsody(rawText, lang);
   if (!spokenText) {
     throw new Error('empty_tts_text');
+  }
+
+  if (config.sarvamApiKey) {
+    const sarvam = await synthesizeWithSarvam(rawText, lang);
+    if (sarvam) return sarvam;
   }
 
   const { voice, fallbackVoice } = pickEdgeVoice(spokenText);
   const cacheKey = `${voice}::${spokenText}`;
   const cached = audioCache.get(cacheKey);
   if (cached) {
-    return { audio: cached, voice };
+    return { audio: cached, voice, contentType: 'audio/mpeg' };
   }
 
   let usedVoice = voice;
@@ -133,5 +142,5 @@ export async function synthesizeSpeechMp3(
     audioCache.set(cacheKey, audio);
   }
 
-  return { audio, voice: usedVoice };
+  return { audio, voice: usedVoice, contentType: 'audio/mpeg' };
 }

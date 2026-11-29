@@ -22,6 +22,8 @@ export const config = {
   llmBaseUrl: (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
   llmModel: (process.env.LLM_MODEL || 'gpt-4o-mini').trim(),
 
+  sarvamApiKey: (process.env.SARVAM_API_KEY || '').trim(),
+
   telegramBotToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
   telegramChatId: (process.env.TELEGRAM_CHAT_ID || '').trim(),
 
@@ -38,12 +40,13 @@ export function getProviderStatus(): ProviderStatus {
   const wisprFlowConfigured = Boolean(config.wisprFlowApiKey);
   const llmConfigured = Boolean(config.llmApiKey);
   const whisperSttConfigured = Boolean(config.llmApiKey);
+  const sarvamConfigured = Boolean(config.sarvamApiKey);
   const telegramConfigured = Boolean(config.telegramBotToken);
   const emailConfigured = Boolean(config.smtpHost && config.smtpUser && config.smtpPass);
   const whatsappWebhookConfigured = Boolean(config.whatsappWebhookUrl);
 
   const modeLabel =
-    wisprFlowConfigured || llmConfigured
+    wisprFlowConfigured || llmConfigured || sarvamConfigured
       ? 'Hybrid Live AI Mode'
       : 'Zero-Key Demo Mode (Neural Voice + Built-in Bharat NLU)';
 
@@ -51,6 +54,7 @@ export function getProviderStatus(): ProviderStatus {
     wisprFlowConfigured,
     llmConfigured,
     whisperSttConfigured,
+    sarvamConfigured,
     telegramConfigured,
     emailConfigured,
     whatsappWebhookConfigured,

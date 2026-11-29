@@ -1,11 +1,12 @@
 import type { BusinessProfile } from '../shared/types.js';
 import { config } from './config.js';
+import { transcribeWithSarvam } from './sarvamClient.js';
 
 export interface SttResult {
   text: string;
   confidence: number;
   language?: string;
-  provider: 'groq_whisper' | 'openai_whisper';
+  provider: 'groq_whisper' | 'openai_whisper' | 'sarvam_saarika';
 }
 
 const WHISPER_HALLUCINATIONS = new Set([
@@ -29,7 +30,17 @@ export async function transcribeAudioBuffer(params: {
   languageHint?: 'auto' | 'gu' | 'hi' | 'en';
   business: BusinessProfile;
 }): Promise<SttResult | null> {
-  if (!config.llmApiKey || params.audioBuffer.length < 1500) {
+  if (params.audioBuffer.length < 1500) {
+    return null;
+  }
+
+  // Prefer Sarvam Saarika if dedicated SARVAM_API_KEY is configured and LLM Whisper key is unset, or as fallback
+  if (!config.llmApiKey && config.sarvamApiKey) {
+    const sarvam = await transcribeWithSarvam(params);
+    return sarvam ? { ...sarvam, provider: 'sarvam_saarika' } : null;
+  }
+
+  if (!config.llmApiKey) {
     return null;
   }
 

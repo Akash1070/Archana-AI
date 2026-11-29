@@ -83,6 +83,15 @@ export function TranscriptModal({ callLog, onClose }: TranscriptModalProps) {
           </div>
         </div>
 
+        {callLog.summary && (
+          <div className="border-b border-emerald-500/20 bg-emerald-500/5 px-5 py-2.5 text-xs text-neutral-800 dark:text-neutral-200">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              Summary:{' '}
+            </span>
+            {callLog.summary}
+          </div>
+        )}
+
         {callLog.attentionReason && (
           <div className="border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-700 dark:text-amber-300">
             <strong>Attention:</strong> {callLog.attentionReason}

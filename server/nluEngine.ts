@@ -63,7 +63,7 @@ export async function tryLlmEnhanceExtraction(params: {
             `- time (HH:MM 24h)\n` +
             `- affirmation ("yes"|"no"|null)\n` +
             `- handoffReason (string|null if safety/angry/owner dispute)\n` +
-            `- conversationalReply: warm, natural human reply in ${langName}, MAX 11 words, acknowledging what caller said and asking naturally for the next missing detail (use "name" in English or "naam" in Hindi/Gujarati when asking for name).`,
+            `- conversationalReply: warm, human reply in ${langName}, MAX 11 words, acknowledging what caller said and asking naturally for the next missing detail (if asking for name, include the word "naam" or "name").`,
         },
         ...(historyText
           ? [{ role: 'user' as const, content: `Recent context:\n${historyText}\n\nLatest caller utterance: "${trimmed}"` }]
