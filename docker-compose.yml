@@ -1,0 +1,14 @@
+services:
+  archana:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - DATA_DIR=/app/data
+    volumes:
+      - archana_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  archana_data:

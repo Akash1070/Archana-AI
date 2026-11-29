@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://akash1070.github.io/Archana-AI/sitemap.xml

@@ -1,0 +1,22 @@
+# Archana AI — Multilingual Voice Receptionist for Bharat
+
+> Archana AI is an open-source, voice-first AI receptionist built for Indian small service businesses (plumbers, electricians, AC technicians, mechanics, and salon owners). It answers calls in Gujarati, Hindi, Hinglish, and English using Wispr Flow streaming STT and dispatches verified bookings to owners over WhatsApp, Telegram, and Email.
+
+## Live Demo & Source
+- Live Interactive Demo (GitHub Pages): https://akash1070.github.io/Archana-AI/
+- Source Repository (MIT License): https://github.com/Akash1070/Archana-AI
+- One-Command Docker: `docker compose up --build` (port `3000`, zero `.env` keys required)
+
+## Core Capabilities
+- Automatic language switching per turn (`gu-IN`, `hi-IN`, `en-IN`, and code-mixed Hinglish/Gujlish).
+- Phonetic & Levenshtein fuzzy matching for Indian neighborhoods (`Manjalpoor` -> `Manjalpur`), with spell-back confirmation below 80% similarity.
+- Live calendar slot verification against working hours and existing bookings, offering the 2 nearest open slots on conflicts.
+- Single-field readback corrections (saying "nahi, time 4 baje karo" updates only time).
+- Barge-in speech interruption, <0.6 STT confidence retry + 2-strike callback, 5s/15s silence handling, and angry/pricing-dispute escalation (`Needs attention` tag).
+- Owner Voice Mode for hands-free updates ("Kal dukaan band rahegi", "Sunday ko 10 se 2 khula rakho", "Naya service add karo: geyser repair").
+
+## Key Files
+- `shared/dialogueCore.ts`: Dual-runtime multilingual voice state machine (Node + Browser).
+- `shared/nluCore.ts`: Gujarati/Hindi/English entity extractor & owner command parser.
+- `server/wisprFlowClient.ts`: Wispr Flow 16kHz PCM WebSocket proxy with business dictionary context.
+- `server/notifier.ts`: Multi-channel WhatsApp, Telegram, and Email dispatcher.
