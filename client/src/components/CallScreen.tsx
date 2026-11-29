@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Mic,
+  Phone,
   PhoneCall,
   PhoneOff,
   Send,
@@ -20,13 +21,17 @@ import type {
   ProviderStatus,
   TranscriptTurn,
 } from '../../../shared/types.js';
+import type { LangPreference } from '../../../shared/dialogueCore.js';
 import { archanaClient } from '../utils/apiClient.js';
 import {
-  createBrowserRecognizer,
+  createContinuousRecognizer,
   encodeWavBase64,
   isSpeechRecognitionSupported,
   speakText,
+  startVadRecorder,
   stopSpeaking,
+  type ContinuousRecognizerHandle,
+  type VadRecorderHandle,
 } from '../utils/voiceEngine.js';
 import { BadgeShimmer, BorderBeam, SpotlightCard } from './ui/Primitives.js';
 
@@ -35,6 +40,19 @@ interface CallScreenProps {
   providers: ProviderStatus;
   runtimeMode: 'server' | 'static_browser';
   onCallFinished?: () => void;
+}
+
+type UiSpeechLang = 'auto' | 'hi-IN' | 'gu-IN' | 'en-IN';
+
+function toPrefLang(uiLang: UiSpeechLang): LangPreference {
+  if (uiLang === 'hi-IN') return 'hi';
+  if (uiLang === 'gu-IN') return 'gu';
+  if (uiLang === 'en-IN') return 'en';
+  return 'auto';
+}
+
+function toBrowserRecLang(uiLang: UiSpeechLang): string {
+  return uiLang === 'auto' ? 'hi-IN' : uiLang;
 }
 
 const STATUS_BADGE: Record<CallStatus, { label: string; tone: 'emerald' | 'amber' | 'rose' | 'neutral' }> = {
@@ -62,6 +80,11 @@ const CALLER_QUICK_PROMPTS = [
     label: 'Gujarati: Krunal (Alkapuri)',
     text: 'Alkapuri thi Krunal bolu chhu, AC mathi pani pade chhe. Kal savare 11 vage, number 9825098250.',
     conf: 0.93,
+  },
+  {
+    label: 'English: Leak in Gotri',
+    text: 'Hello, my AC is leaking water in Gotri. Can someone visit tomorrow morning 11am?',
+    conf: 0.94,
   },
   {
     label: 'Fuzzy Accent: Manjalpoor',
@@ -99,19 +122,47 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
   const [manualText, setManualText] = useState('');
   const [simulateLowConf, setSimulateLowConf] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
-  const [speechLang, setSpeechLang] = useState<'hi-IN' | 'gu-IN' | 'en-IN'>('hi-IN');
+  const [speechLang, setSpeechLang] = useState<UiSpeechLang>('auto');
   const [micActive, setMicActive] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const [silenceTimersEnabled, setSilenceTimersEnabled] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [outcomeBanner, setOutcomeBanner] = useState<string | null>(null);
 
-  const recognizerRef = useRef<ReturnType<typeof createBrowserRecognizer>>(null);
+  const callIdRef = useRef<string | null>(null);
+  const statusRef = useRef<CallStatus>('idle');
+  const speechLangRef = useRef<UiSpeechLang>('auto');
+  const ttsEnabledRef = useRef<boolean>(true);
+  const simulateLowConfRef = useRef<boolean>(false);
+
+  const continuousRecRef = useRef<ContinuousRecognizerHandle | null>(null);
+  const vadRecRef = useRef<VadRecorderHandle | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const silenceWarnTimerRef = useRef<number | null>(null);
   const silenceEndTimerRef = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    callIdRef.current = callId;
+  }, [callId]);
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
+
+  useEffect(() => {
+    speechLangRef.current = speechLang;
+  }, [speechLang]);
+
+  useEffect(() => {
+    ttsEnabledRef.current = ttsEnabled;
+  }, [ttsEnabled]);
+
+  useEffect(() => {
+    simulateLowConfRef.current = simulateLowConf;
+  }, [simulateLowConf]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -140,32 +191,39 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
     clearSilenceTimers();
     if (!silenceTimersEnabled) return;
     silenceWarnTimerRef.current = window.setTimeout(async () => {
+      if (statusRef.current !== 'listening') return;
       try {
         const data = await archanaClient.handleSilence(activeCallId, 'warn');
         handleTurnResult(data);
       } catch {
         // ignore
       }
-    }, 5000);
+    }, 8000);
 
     silenceEndTimerRef.current = window.setTimeout(async () => {
+      if (statusRef.current !== 'listening') return;
       try {
         const data = await archanaClient.handleSilence(activeCallId, 'timeout');
         handleTurnResult(data);
       } catch {
         // ignore
       }
-    }, 15000);
+    }, 18000);
+  }
+
+  function setMicPaused(paused: boolean) {
+    vadRecRef.current?.setPaused(paused);
+    continuousRecRef.current?.setPaused(paused);
   }
 
   function cleanupAudio() {
-    if (recognizerRef.current) {
-      try {
-        recognizerRef.current.abort();
-      } catch {
-        // ignore
-      }
-      recognizerRef.current = null;
+    if (vadRecRef.current) {
+      vadRecRef.current.stop();
+      vadRecRef.current = null;
+    }
+    if (continuousRecRef.current) {
+      continuousRecRef.current.stop();
+      continuousRecRef.current = null;
     }
     if (wsRef.current) {
       try {
@@ -185,6 +243,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
       audioCtxRef.current = null;
     }
     setMicActive(false);
+    setMicLevel(0);
   }
 
   function handleTurnResult(data: {
@@ -215,91 +274,38 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
       onCallFinished?.();
     }
 
-    if (ttsEnabled) {
+    if (ttsEnabledRef.current) {
+      setMicPaused(true);
       setStatus(data.status === 'handing_off' ? 'handing_off' : 'speaking');
       speakText(
         data.reply,
         data.replyLanguage,
         () => {},
         () => {
-          setStatus(
-            data.ended ? (data.status === 'handing_off' ? 'handing_off' : 'ended') : 'listening'
-          );
-          if (!data.ended) armSilenceTimers(data.callId);
-        }
+          const nextStatus: CallStatus = data.ended
+            ? data.status === 'handing_off'
+              ? 'handing_off'
+              : 'ended'
+            : 'listening';
+          setStatus(nextStatus);
+          if (!data.ended) {
+            setMicPaused(false);
+            armSilenceTimers(data.callId);
+          }
+        },
+        runtimeMode === 'server'
       );
     } else {
       setStatus(data.ended ? data.status : 'listening');
-      if (!data.ended) armSilenceTimers(data.callId);
-    }
-  }
-
-  async function startCall(targetMode: 'caller' | 'owner' = mode) {
-    setErrorMsg(null);
-    setOutcomeBanner(null);
-    stopSpeaking();
-    cleanupAudio();
-    clearSilenceTimers();
-    setMode(targetMode);
-    setStatus('thinking');
-
-    try {
-      const data = await archanaClient.startCall(targetMode);
-      setCallId(data.callId);
-      setFields({});
-      handleTurnResult(data);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to start call');
-      setStatus('idle');
-    }
-  }
-
-  function endCallNow() {
-    clearSilenceTimers();
-    stopSpeaking();
-    cleanupAudio();
-    setStatus('ended');
-  }
-
-  async function sendUtterance(text: string, overrideConf?: number) {
-    if (!callId || !text.trim() || status === 'ended') return;
-    stopSpeaking();
-    clearSilenceTimers();
-    setInterimText('');
-    setStatus('thinking');
-
-    const confidence =
-      overrideConf !== undefined ? overrideConf : simulateLowConf ? 0.45 : 0.94;
-
-    try {
-      const data = await archanaClient.sendTurn(callId, text.trim(), confidence);
-      handleTurnResult(data);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Turn failed');
-      setStatus('listening');
-    }
-  }
-
-  async function toggleMic() {
-    if (!callId || status === 'idle' || status === 'ended') {
-      await startCall(mode);
-      return;
-    }
-
-    if (status === 'speaking') {
-      stopSpeaking();
-      setStatus('listening');
-    }
-
-    if (micActive) {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'commit' }));
+      if (!data.ended) {
+        setMicPaused(false);
+        armSilenceTimers(data.callId);
       }
-      cleanupAudio();
-      return;
     }
+  }
 
-    clearSilenceTimers();
+  async function beginMicCapture(activeCallId: string) {
+    cleanupAudio();
     setErrorMsg(null);
 
     if (runtimeMode === 'server' && providers.wisprFlowConfigured) {
@@ -311,7 +317,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
         wsRef.current = ws;
 
         ws.onopen = () => {
-          ws.send(JSON.stringify({ type: 'start_stream', callId }));
+          ws.send(JSON.stringify({ type: 'start_stream', callId: activeCallId }));
           const ctx = new AudioContext();
           audioCtxRef.current = ctx;
           const source = ctx.createMediaStreamSource(stream);
@@ -324,7 +330,6 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
           source.connect(proc);
           proc.connect(ctx.destination);
           setMicActive(true);
-          setStatus('listening');
         };
 
         ws.onmessage = (ev) => {
@@ -339,40 +344,177 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
         };
         return;
       } catch {
-        // Fallback to browser Web Speech API
+        // Fallback below
       }
     }
 
+    // Primary Live Server Voice Capture: MediaRecorder + VAD + Whisper Large V3 Turbo
+    if (
+      runtimeMode === 'server' &&
+      providers.whisperSttConfigured &&
+      typeof navigator.mediaDevices?.getUserMedia === 'function'
+    ) {
+      try {
+        const handle = await startVadRecorder({
+          onLevel: (lvl) => setMicLevel(lvl),
+          onSpeakingDetected: () => {
+            clearSilenceTimers();
+            setInterimText('Listening to your voice...');
+          },
+          onAudioCaptured: async (blob) => {
+            const currentId = callIdRef.current;
+            if (!currentId || statusRef.current === 'ended') return;
+            setInterimText('Transcribing speech...');
+            const stt = await archanaClient.transcribeAudio(blob, toPrefLang(speechLangRef.current));
+            setInterimText('');
+            if (stt && stt.text) {
+              await sendUtterance(stt.text, simulateLowConfRef.current ? 0.45 : stt.confidence, currentId);
+            }
+          },
+          onError: (msg) => setErrorMsg(msg),
+        });
+        vadRecRef.current = handle;
+        if (statusRef.current === 'speaking') {
+          handle.setPaused(true);
+        }
+        setMicActive(true);
+        return;
+      } catch {
+        // Fall through to browser SpeechRecognition if mic blocked or unavailable
+      }
+    }
+
+    // Zero-Key / Static Browser Fallback: Continuous Debounced SpeechRecognition
     if (!isSpeechRecognitionSupported()) {
       setErrorMsg(
-        'Browser SpeechRecognition unavailable in this browser. Use the quick voice turns or text input below.'
+        'Browser SpeechRecognition unavailable. Please type below or use Chrome/Edge for voice.'
       );
       return;
     }
 
-    const rec = createBrowserRecognizer({
-      lang: speechLang,
-      onInterim: (t) => setInterimText(t),
+    const rec = createContinuousRecognizer({
+      lang: toBrowserRecLang(speechLangRef.current),
+      onInterim: (t) => {
+        clearSilenceTimers();
+        setInterimText(t);
+      },
       onFinal: (text, conf) => {
-        setMicActive(false);
+        const currentId = callIdRef.current;
+        if (!currentId) return;
         setInterimText('');
-        sendUtterance(text, simulateLowConf ? 0.45 : conf);
+        sendUtterance(text, simulateLowConfRef.current ? 0.45 : conf, currentId);
       },
       onError: (err) => {
-        setMicActive(false);
-        if (err !== 'no-speech' && err !== 'aborted') {
-          setErrorMsg(`Mic notice: ${err}. You can also type or use quick scenarios.`);
-        }
+        setErrorMsg(err);
       },
-      onEnd: () => setMicActive(false),
     });
 
     if (rec) {
-      recognizerRef.current = rec;
+      continuousRecRef.current = rec;
       rec.start();
+      if (statusRef.current === 'speaking') {
+        rec.setPaused(true);
+      }
       setMicActive(true);
-      setStatus('listening');
     }
+  }
+
+  async function startCall(targetMode: 'caller' | 'owner' = mode, autoListen = true) {
+    setErrorMsg(null);
+    setOutcomeBanner(null);
+    stopSpeaking();
+    cleanupAudio();
+    clearSilenceTimers();
+    setMode(targetMode);
+    setStatus('thinking');
+
+    try {
+      const data = await archanaClient.startCall(targetMode, toPrefLang(speechLangRef.current));
+      setCallId(data.callId);
+      callIdRef.current = data.callId;
+      setFields({});
+      handleTurnResult(data);
+      if (autoListen) {
+        await beginMicCapture(data.callId);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to start call');
+      setStatus('idle');
+    }
+  }
+
+  function endCallNow() {
+    clearSilenceTimers();
+    stopSpeaking();
+    cleanupAudio();
+    setStatus('ended');
+  }
+
+  async function sendUtterance(text: string, overrideConf?: number, explicitCallId?: string) {
+    const activeId = explicitCallId || callIdRef.current;
+    if (!activeId || !text.trim() || statusRef.current === 'ended') return;
+    stopSpeaking();
+    setMicPaused(true);
+    clearSilenceTimers();
+    setInterimText('');
+    setStatus('thinking');
+
+    const confidence =
+      overrideConf !== undefined ? overrideConf : simulateLowConfRef.current ? 0.45 : 0.94;
+
+    try {
+      const data = await archanaClient.sendTurn(
+        activeId,
+        text.trim(),
+        confidence,
+        toPrefLang(speechLangRef.current)
+      );
+      handleTurnResult(data);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Turn failed');
+      setStatus('listening');
+      setMicPaused(false);
+    }
+  }
+
+  async function handleLanguageChange(nextLang: UiSpeechLang) {
+    setSpeechLang(nextLang);
+    speechLangRef.current = nextLang;
+    continuousRecRef.current?.setLanguage(toBrowserRecLang(nextLang));
+    if (callIdRef.current && statusRef.current !== 'ended') {
+      await archanaClient.setCallLanguage(callIdRef.current, toPrefLang(nextLang));
+    }
+  }
+
+  async function toggleMic() {
+    if (!callId || status === 'idle' || status === 'ended') {
+      await startCall(mode, true);
+      return;
+    }
+
+    if (status === 'speaking') {
+      stopSpeaking();
+      setMicPaused(false);
+      setStatus('listening');
+      if (!micActive) {
+        await beginMicCapture(callId);
+      }
+      return;
+    }
+
+    if (micActive) {
+      if (vadRecRef.current) {
+        vadRecRef.current.flushNow();
+        return;
+      }
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'commit' }));
+      }
+      cleanupAudio();
+      return;
+    }
+
+    await beginMicCapture(callId);
   }
 
   const badge = STATUS_BADGE[status];
@@ -389,18 +531,27 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
         {/* Stage Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3.5 dark:border-neutral-800">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">
                 {business.name}
               </span>
               <span className="rounded border border-neutral-200 bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
                 {business.city}
               </span>
+              {business.businessPhone && (
+                <a
+                  href={`tel:${business.businessPhone.replace(/\s+/g, '')}`}
+                  className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
+                >
+                  <Phone className="h-2.5 w-2.5" />
+                  {business.businessPhone}
+                </a>
+              )}
             </div>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {mode === 'owner'
                 ? 'Owner Voice Mode — modify schedule, holidays & services by voice'
-                : 'Live Voice Receptionist — Gujarati, Hindi, Hinglish & English'}
+                : 'Live Human Neural Voice Receptionist — Gujarati, Hindi, Hinglish & English'}
             </p>
           </div>
 
@@ -408,7 +559,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
             <div className="inline-flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
               <button
                 type="button"
-                onClick={() => startCall('caller')}
+                onClick={() => startCall('caller', false)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
                   mode === 'caller'
                     ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
@@ -420,7 +571,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
               </button>
               <button
                 type="button"
-                onClick={() => startCall('owner')}
+                onClick={() => startCall('owner', false)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
                   mode === 'owner'
                     ? 'bg-neutral-950 text-white dark:bg-white dark:text-black'
@@ -459,34 +610,52 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
               onClick={toggleMic}
               aria-label={isCallActive ? 'Toggle microphone' : 'Call Archana'}
               className={`flex h-14 w-14 items-center justify-center rounded-full border transition active:scale-95 ${
-                micActive
+                micActive && status === 'listening'
                   ? 'border-emerald-500 bg-emerald-500 text-black shadow-[0_0_24px_rgba(16,185,129,0.45)]'
                   : 'border-neutral-950 bg-neutral-950 text-white hover:bg-neutral-800 dark:border-white dark:bg-white dark:text-black dark:hover:bg-neutral-200'
               }`}
             >
-              <Mic className={`h-6 w-6 ${micActive ? 'animate-pulse' : ''}`} />
+              <Mic className={`h-6 w-6 ${micActive && status === 'listening' ? 'animate-pulse' : ''}`} />
             </button>
 
             <div>
-              <div className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">
-                {!isCallActive
-                  ? mode === 'owner'
-                    ? 'Call Archana (Owner Mode)'
-                    : 'Call Archana'
-                  : status === 'speaking'
-                    ? 'Speaking — tap mic anytime to barge-in'
-                    : micActive
-                      ? 'Listening in Gujarati / Hindi / English...'
-                      : 'Tap mic to speak or pick a quick test turn'}
+              <div className="flex items-center gap-2 text-sm font-semibold text-neutral-950 dark:text-neutral-50">
+                <span>
+                  {!isCallActive
+                    ? mode === 'owner'
+                      ? 'Call Archana (Owner Mode)'
+                      : 'Call Archana (Hands-Free Mic)'
+                    : status === 'speaking'
+                      ? 'Archana is speaking — tap mic to interrupt'
+                      : status === 'thinking'
+                        ? 'Understanding what you said...'
+                        : micActive
+                          ? 'Listening — speak naturally in GU / HI / EN'
+                          : 'Tap mic to speak'}
+                </span>
+                {micActive && status === 'listening' && (
+                  <span className="inline-flex h-3.5 items-end gap-0.5" aria-hidden="true">
+                    {[0.35, 0.7, 1, 0.65, 0.4].map((weight, i) => (
+                      <span
+                        key={i}
+                        className="w-0.5 rounded-full bg-emerald-500 transition-all duration-75"
+                        style={{
+                          height: `${Math.max(25, Math.min(100, (micLevel * weight + 0.15) * 100))}%`,
+                        }}
+                      />
+                    ))}
+                  </span>
+                )}
               </div>
 
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
                 <select
-                  aria-label="Speech recognition language"
+                  aria-label="Conversation language"
                   value={speechLang}
-                  onChange={(e) => setSpeechLang(e.target.value as 'hi-IN' | 'gu-IN' | 'en-IN')}
+                  onChange={(e) => handleLanguageChange(e.target.value as UiSpeechLang)}
                   className="rounded-md border border-neutral-200 bg-white px-2 py-0.5 font-mono text-[11px] text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
                 >
+                  <option value="auto">Auto-Detect (GU / HI / EN)</option>
                   <option value="hi-IN">hi-IN (Hindi / Hinglish)</option>
                   <option value="gu-IN">gu-IN (Gujarati)</option>
                   <option value="en-IN">en-IN (English India)</option>
@@ -502,7 +671,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
                 >
                   {ttsEnabled ? (
                     <>
-                      <Volume2 className="h-3 w-3 text-emerald-500" /> Voice On
+                      <Volume2 className="h-3 w-3 text-emerald-500" /> Neural Voice On
                     </>
                   ) : (
                     <>
@@ -521,23 +690,44 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
                     }}
                     className="accent-emerald-500"
                   />
-                  5s/15s Watch
+                  Silence Watch
                 </label>
               </div>
             </div>
           </div>
 
-          {isCallActive && (
-            <button
-              type="button"
-              onClick={endCallNow}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
-            >
-              <PhoneOff className="h-3.5 w-3.5" />
-              End Call
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {isCallActive && micActive && vadRecRef.current && status === 'listening' && (
+              <button
+                type="button"
+                onClick={() => vadRecRef.current?.flushNow()}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
+              >
+                <Send className="h-3 w-3" />
+                Send Speech
+              </button>
+            )}
+            {isCallActive && (
+              <button
+                type="button"
+                onClick={endCallNow}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
+              >
+                <PhoneOff className="h-3.5 w-3.5" />
+                End Call
+              </button>
+            )}
+          </div>
         </div>
+
+        {runtimeMode === 'static_browser' && (
+          <div className="flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-5 py-2 text-xs text-amber-800 dark:text-amber-300">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>
+              Running in GitHub Pages Static Browser Mode — Telegram &amp; Email require the live Node/Docker server (`http://localhost:3000`).
+            </span>
+          </div>
+        )}
 
         {outcomeBanner && (
           <div className="flex items-center gap-2 border-b border-emerald-500/20 bg-emerald-500/10 px-5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
@@ -567,8 +757,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
                 Press the microphone to call Archana
               </p>
               <p className="mt-1 max-w-md text-xs text-neutral-500 dark:text-neutral-400">
-                Greets in Gujarati, switches to Hindi/English automatically, verifies slots against{' '}
-                {business.name}, and alerts the owner across WhatsApp, Telegram &amp; Email.
+                Starts hands-free conversation in your chosen language (or Gujarati default), switches naturally between Hindi, Gujarati &amp; English, and alerts the owner instantly.
               </p>
             </div>
           )}
@@ -608,7 +797,7 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
           {interimText && (
             <div className="flex flex-col items-end">
               <div className="max-w-[80%] rounded-xl border border-dashed border-neutral-400 px-3.5 py-2 text-sm italic text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
-                {interimText}...
+                {interimText}
               </div>
             </div>
           )}
@@ -634,8 +823,8 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
             disabled={!isCallActive}
             placeholder={
               isCallActive
-                ? 'Type simulated caller voice turn (e.g. "Mera AC cooling nahi kar raha...")'
-                : 'Start call to speak or type...'
+                ? 'Type or speak naturally (e.g. "My AC is leaking in Manjalpur tomorrow 11am")'
+                : 'Press Call Archana mic above to begin...'
             }
             className="min-w-[200px] flex-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none disabled:opacity-50 dark:border-neutral-800 dark:bg-black dark:text-neutral-100 dark:focus:border-neutral-400"
           />
@@ -724,14 +913,16 @@ export function CallScreen({ business, providers, runtimeMode, onCallFinished }:
           <div className="mt-4 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400">
             <div className="flex items-center gap-1.5 font-semibold text-neutral-900 dark:text-neutral-100">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-              Active Speech Runtime
+              Active Voice &amp; AI Runtime
             </div>
             <p className="mt-1">
               {runtimeMode === 'static_browser'
-                ? 'Running in-browser Bharat NLU engine (GitHub Pages static demo).'
+                ? 'In-browser Bharat NLU engine (GitHub Pages static demo).'
                 : providers.wisprFlowConfigured
-                  ? 'Wispr Flow 16kHz WebSocket Streaming STT + Dictionary active.'
-                  : 'Wispr Flow key not set — Browser Web Speech + Zero-Key Bharat NLU active.'}
+                  ? 'Wispr Flow WS STT + Neural Voice + Groq LLM active.'
+                  : providers.whisperSttConfigured
+                    ? 'Groq Whisper Large V3 Turbo STT + Indian Neural TTS + Conversational LLM active.'
+                    : 'Edge Indian Neural TTS + Debounced Web Speech + Bharat NLU active (Zero-Key).'}
             </p>
           </div>
         </SpotlightCard>

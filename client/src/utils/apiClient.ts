@@ -159,9 +159,13 @@ class ArchanaClientRuntime {
   private browserDialogue = new DialogueCore(this.browserStore, browserDispatchNotification);
 
   async detectMode(): Promise<'server' | 'static_browser'> {
-    if (this.mode) return this.mode;
+    if (this.mode === 'server') return 'server';
+    const isGitHubPages =
+      typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
+    if (isGitHubPages && this.mode === 'static_browser') return 'static_browser';
+
     const ctrl = new AbortController();
-    const t = window.setTimeout(() => ctrl.abort(), 1200);
+    const t = window.setTimeout(() => ctrl.abort(), 2500);
     try {
       const res = await fetch('/api/health', { signal: ctrl.signal });
       const ct = res.headers.get('content-type') || '';
@@ -203,29 +207,105 @@ class ArchanaClientRuntime {
     };
   }
 
-  async startCall(callMode: 'caller' | 'owner'): Promise<TurnResponse> {
+  async startCall(
+    callMode: 'caller' | 'owner',
+    lang: 'auto' | 'gu' | 'hi' | 'en' = 'auto'
+  ): Promise<TurnResponse> {
     if ((await this.detectMode()) === 'server') {
       const res = await fetch('/api/call/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: callMode }),
+        body: JSON.stringify({ mode: callMode, lang }),
       });
       return res.json();
     }
-    return this.browserDialogue.startCall(callMode);
+    return this.browserDialogue.startCall(callMode, undefined, lang);
   }
 
-  async sendTurn(callId: string, text: string, confidence: number): Promise<TurnResponse> {
+  async setCallLanguage(
+    callId: string,
+    lang: 'auto' | 'gu' | 'hi' | 'en'
+  ): Promise<void> {
+    if ((await this.detectMode()) === 'server') {
+      await fetch('/api/call/language', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ callId, lang }),
+      }).catch(() => {});
+      return;
+    }
+    this.browserDialogue.setLanguagePreference(callId, lang);
+  }
+
+  async sendTurn(
+    callId: string,
+    text: string,
+    confidence: number,
+    preferredLang: 'auto' | 'gu' | 'hi' | 'en' = 'auto'
+  ): Promise<TurnResponse> {
     if ((await this.detectMode()) === 'server') {
       const res = await fetch('/api/call/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ callId, text, confidence }),
+        body: JSON.stringify({ callId, text, confidence, preferredLang }),
       });
       if (!res.ok) throw new Error('Turn failed');
       return res.json();
     }
-    return this.browserDialogue.processTurn({ callId, text, confidence });
+    return this.browserDialogue.processTurn({ callId, text, confidence, preferredLang });
+  }
+
+  async transcribeAudio(
+    audioBlob: Blob,
+    languageHint: 'auto' | 'gu' | 'hi' | 'en' = 'auto'
+  ): Promise<{ text: string; confidence: number; language?: string } | null> {
+    if ((await this.detectMode()) !== 'server') return null;
+    try {
+      const mime = audioBlob.type || 'audio/webm';
+      const res = await fetch(
+        `/api/stt?lang=${encodeURIComponent(languageHint)}&mime=${encodeURIComponent(mime)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': mime },
+          body: audioBlob,
+        }
+      );
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  async sendTestNotification(): Promise<{
+    ok: boolean;
+    notification: OwnerNotification;
+  }> {
+    if ((await this.detectMode()) === 'server') {
+      const res = await fetch('/api/notifications/test', { method: 'POST' });
+      if (!res.ok) throw new Error('Test alert failed');
+      return res.json();
+    }
+    const business = this.browserStore.getBusiness();
+    const notif = await browserDispatchNotification({
+      store: this.browserStore,
+      business,
+      callId: `call-test-${Date.now()}`,
+      booking: {
+        id: `bk-test-${Date.now()}`,
+        callId: `call-test-${Date.now()}`,
+        customerName: 'Test Verification',
+        phone: business.businessPhone || business.notifications.ownerWhatsapp,
+        area: business.serviceAreas[0] || 'Manjalpur',
+        problem: 'Static Browser Demo Test Alert',
+        day: new Date().toISOString().slice(0, 10),
+        time: '11:00',
+        status: 'booked',
+        needsAttention: false,
+        createdAt: new Date().toISOString(),
+      },
+    });
+    return { ok: true, notification: notif };
   }
 
   async handleSilence(callId: string, stage: 'warn' | 'timeout'): Promise<TurnResponse> {

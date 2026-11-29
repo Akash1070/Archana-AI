@@ -39,6 +39,7 @@ export interface BusinessProfile {
   name: string;
   category: string;
   city: string;
+  businessPhone?: string;
   services: string[];
   serviceAreas: string[];
   workingHours: Record<DayName, WorkingHoursDay>;
@@ -126,6 +127,7 @@ export interface CallLogRecord {
 export interface ProviderStatus {
   wisprFlowConfigured: boolean;
   llmConfigured: boolean;
+  whisperSttConfigured?: boolean;
   telegramConfigured: boolean;
   emailConfigured: boolean;
   whatsappWebhookConfigured: boolean;

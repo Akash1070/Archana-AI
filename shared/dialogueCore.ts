@@ -15,6 +15,7 @@ import {
   type CallerNluResult,
   type OwnerMutation,
 } from './nluCore.js';
+import { fuzzyMatchFromText } from './fuzzyMatch.js';
 import type { StorePort } from './seed.js';
 import {
   applyOwnerMutation,
@@ -34,17 +35,29 @@ export type NotificationDispatcher = (params: {
   onEvent?: (event: string, data: unknown) => void;
 }) => Promise<OwnerNotification>;
 
+export type LangPreference = 'auto' | 'gu' | 'hi' | 'en';
+
+export interface LlmEnhancerResult extends Partial<CallerNluResult> {
+  area?: string;
+  conversationalReply?: string;
+}
+
 export type LlmEnhancer = (params: {
   text: string;
   business: BusinessProfile;
   now?: Date;
-}) => Promise<Partial<CallerNluResult> | null>;
+  expectedField?: ActiveCallSession['expectedField'];
+  dominantLang?: 'gu' | 'hi' | 'en';
+  sessionFields?: ExtractedFields;
+  recentTurns?: TranscriptTurn[];
+}) => Promise<LlmEnhancerResult | null>;
 
 export interface ActiveCallSession {
   callId: string;
   mode: 'caller' | 'owner';
   status: CallStatus;
   dominantLang: 'gu' | 'hi' | 'en';
+  languagePreference: LangPreference;
   expectedField:
     | 'name'
     | 'phone'
@@ -95,21 +108,36 @@ export class DialogueCore {
     private onEvent?: (event: string, data: unknown) => void
   ) {}
 
-  startCall(mode: 'caller' | 'owner' = 'caller', nowOverride?: Date): TurnResponse {
+  startCall(
+    mode: 'caller' | 'owner' = 'caller',
+    nowOverride?: Date,
+    preferredLang: LangPreference = 'auto'
+  ): TurnResponse {
     const business = this.store.getBusiness();
     const callId = `call-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = (nowOverride || new Date()).toISOString();
+    const initialLang: 'gu' | 'hi' | 'en' =
+      preferredLang === 'auto' ? 'gu' : preferredLang;
 
     const greeting =
       mode === 'caller'
-        ? `Namaste, ${business.name}. Hu Archana, emna assistant. Tamne shu madad joiye?`
-        : `Namaste Owner ji. Hu Archana. ${business.name} ma shu badlav karvo chhe?`;
+        ? this.pickReply(initialLang, {
+            gu: `Namaste, ${business.name}. Hu Archana, emna assistant. Tamne shu madad joiye?`,
+            hi: `Namaste, ${business.name}. Main Archana bol rahi hoon, bataiye kaise madad kar sakti hoon?`,
+            en: `Hello, ${business.name}. This is Archana, how can I help you today?`,
+          })
+        : this.pickReply(initialLang, {
+            gu: `Namaste Owner ji. Hu Archana. ${business.name} ma shu badlav karvo chhe?`,
+            hi: `Namaste Owner ji. Main Archana. ${business.name} mein kya update karna hai?`,
+            en: `Hello Owner. This is Archana. What would you like to update for ${business.name}?`,
+          });
 
     const session: ActiveCallSession = {
       callId,
       mode,
       status: 'speaking',
-      dominantLang: 'gu',
+      dominantLang: initialLang,
+      languagePreference: preferredLang,
       expectedField: mode === 'caller' ? 'problem' : 'owner_command',
       fields: {},
       lowConfidenceStrikes: 0,
@@ -118,13 +146,13 @@ export class DialogueCore {
           id: `turn-${Date.now()}-0`,
           speaker: 'archana',
           text: greeting,
-          language: 'gu',
+          language: initialLang,
           confidence: 1,
           timestamp: nowIso,
           latencyMs: 5,
         },
       ],
-      detectedLanguages: new Set<LanguageCode>(['gu']),
+      detectedLanguages: new Set<LanguageCode>([initialLang]),
       confidenceScores: [],
       startedAt: nowIso,
       nowOverride,
@@ -136,7 +164,7 @@ export class DialogueCore {
     return {
       callId,
       reply: greeting,
-      replyLanguage: 'gu',
+      replyLanguage: initialLang,
       status: 'listening',
       ended: false,
       extractedFields: {},
@@ -150,14 +178,29 @@ export class DialogueCore {
     return this.sessions.get(callId);
   }
 
+  setLanguagePreference(callId: string, preferredLang: LangPreference): { dominantLang: 'gu' | 'hi' | 'en' } | null {
+    const session = this.sessions.get(callId);
+    if (!session) return null;
+    session.languagePreference = preferredLang;
+    if (preferredLang !== 'auto') {
+      session.dominantLang = preferredLang;
+    }
+    return { dominantLang: session.dominantLang };
+  }
+
   async processTurn(params: {
     callId: string;
     text: string;
     confidence?: number;
+    preferredLang?: LangPreference;
   }): Promise<TurnResponse> {
     const t0 = Date.now();
     const session = this.sessions.get(params.callId);
     if (!session) throw new Error(`Call session ${params.callId} not found`);
+
+    if (params.preferredLang) {
+      session.languagePreference = params.preferredLang;
+    }
 
     const confidence = params.confidence ?? 0.92;
     const now = session.nowOverride || new Date();
@@ -181,7 +224,18 @@ export class DialogueCore {
     });
 
     if (this.llmEnhancer) {
-      const llmBoost = await this.llmEnhancer({ text: params.text, business, now });
+      const llmBoost = await this.llmEnhancer({
+        text: params.text,
+        business,
+        now,
+        expectedField: session.expectedField,
+        dominantLang:
+          session.languagePreference !== 'auto'
+            ? session.languagePreference
+            : session.dominantLang,
+        sessionFields: session.fields,
+        recentTurns: session.transcript.slice(-6),
+      });
       if (llmBoost) {
         if (llmBoost.name && !nlu.name) nlu.name = llmBoost.name;
         if (llmBoost.phone && !nlu.phone) nlu.phone = llmBoost.phone;
@@ -190,13 +244,36 @@ export class DialogueCore {
         if (llmBoost.time && !nlu.time) nlu.time = llmBoost.time;
         if (llmBoost.affirmation && !nlu.affirmation) nlu.affirmation = llmBoost.affirmation;
         if (llmBoost.handoffReason && !nlu.handoffReason) nlu.handoffReason = llmBoost.handoffReason;
+        if (llmBoost.area && !nlu.areaMatch?.matched) {
+          const areaFm = fuzzyMatchFromText(llmBoost.area, business.serviceAreas);
+          if (areaFm.matched) {
+            nlu.areaMatch = areaFm;
+            nlu.outOfAreaMention = undefined;
+          } else {
+            nlu.outOfAreaMention = llmBoost.area;
+          }
+        }
+        if (llmBoost.conversationalReply) {
+          nlu.conversationalReply = llmBoost.conversationalReply;
+        }
       }
     }
 
-    session.dominantLang =
-      nlu.dominantIndianLang === 'en' && session.dominantLang !== 'en'
-        ? session.dominantLang
-        : nlu.dominantIndianLang;
+    const isPureNumeric = /^[\d\s+\-]+$/.test(params.text.trim());
+    const alphaWordCount = params.text
+      .trim()
+      .split(/\s+/)
+      .filter((w) => /[a-zA-Z]/.test(w)).length;
+
+    if (session.languagePreference !== 'auto') {
+      session.dominantLang = session.languagePreference;
+    } else if (!isPureNumeric) {
+      if (nlu.dominantIndianLang === 'gu' || nlu.dominantIndianLang === 'hi') {
+        session.dominantLang = nlu.dominantIndianLang;
+      } else if (nlu.dominantIndianLang === 'en' && (nlu.language === 'en' && alphaWordCount >= 2 || session.dominantLang === 'en')) {
+        session.dominantLang = 'en';
+      }
+    }
     session.detectedLanguages.add(nlu.language);
     session.confidenceScores.push(confidence);
 
@@ -368,7 +445,12 @@ export class DialogueCore {
       );
     }
 
-    this.applyExtractedUpdates(session, nlu, now, session.expectedField !== 'confirm');
+    const didUpdateField = this.applyExtractedUpdates(
+      session,
+      nlu,
+      now,
+      session.expectedField !== 'confirm'
+    );
 
     if (nlu.areaMatch && nlu.areaMatch.needsConfirmation && nlu.areaMatch.matched) {
       session.pendingAreaCandidate = nlu.areaMatch.matched;
@@ -388,7 +470,13 @@ export class DialogueCore {
       );
     }
 
-    return await this.advanceFlow(session, t0, now);
+    return await this.advanceFlow(
+      session,
+      t0,
+      now,
+      nlu.conversationalReply,
+      didUpdateField
+    );
   }
 
   private applyExtractedUpdates(
@@ -433,7 +521,31 @@ export class DialogueCore {
     return changed;
   }
 
-  private async advanceFlow(session: ActiveCallSession, t0: number, now: Date): Promise<TurnResponse> {
+  private pickNaturalPrompt(
+    key: 'name' | 'phone' | 'problem' | 'area' | 'day' | 'time',
+    lang: 'gu' | 'hi' | 'en',
+    conversationalReply?: string,
+    didUpdateField?: boolean
+  ): string {
+    if (conversationalReply) {
+      const words = conversationalReply.trim().split(/\s+/);
+      const validLength = words.length >= 2 && words.length <= 12;
+      const matchesNameRequirement =
+        key !== 'name' || /\b(naam|name|naam\s+kya|what\s+is\s+your\s+name)\b/i.test(conversationalReply);
+      if (validLength && matchesNameRequirement) {
+        return conversationalReply.trim();
+      }
+    }
+    return this.askMissingFieldPrompt(key, lang, didUpdateField);
+  }
+
+  private async advanceFlow(
+    session: ActiveCallSession,
+    t0: number,
+    now: Date,
+    conversationalReply?: string,
+    didUpdateField?: boolean
+  ): Promise<TurnResponse> {
     const f = session.fields;
 
     for (const key of ['problem', 'area', 'day', 'time'] as const) {
@@ -441,7 +553,7 @@ export class DialogueCore {
         session.expectedField = key;
         return this.replyContinue(
           session,
-          this.askMissingFieldPrompt(key, session.dominantLang),
+          this.pickNaturalPrompt(key, session.dominantLang, conversationalReply, didUpdateField),
           session.dominantLang,
           false,
           t0
@@ -490,7 +602,7 @@ export class DialogueCore {
         session.expectedField = key;
         return this.replyContinue(
           session,
-          this.askMissingFieldPrompt(key, session.dominantLang),
+          this.pickNaturalPrompt(key, session.dominantLang, conversationalReply, didUpdateField),
           session.dominantLang,
           false,
           t0
@@ -533,7 +645,10 @@ export class DialogueCore {
     now: Date
   ): Promise<TurnResponse> {
     const { language, dominantIndianLang, mutation } = parseOwnerCommand(text, now);
-    session.dominantLang = dominantIndianLang;
+    session.dominantLang =
+      session.languagePreference !== 'auto'
+        ? session.languagePreference
+        : dominantIndianLang;
     session.detectedLanguages.add(language);
     session.confidenceScores.push(confidence);
 
@@ -889,38 +1004,57 @@ export class DialogueCore {
 
   private askMissingFieldPrompt(
     field: 'name' | 'phone' | 'problem' | 'area' | 'day' | 'time',
-    lang: 'gu' | 'hi' | 'en'
+    lang: 'gu' | 'hi' | 'en',
+    didUpdate?: boolean
   ): string {
     const prompts: Record<typeof field, { gu: string; hi: string; en: string }> = {
       problem: {
-        gu: 'Tamne AC ma shu problem chhe?',
-        hi: 'Aapko AC mein kya problem hai?',
-        en: 'What problem are you facing?',
+        gu: 'Jee bilkul, tamne AC ma shu problem chhe?',
+        hi: 'Jee bataiye, aapko AC mein kya dikkat aa rahi hai?',
+        en: 'Sure, what issue are you facing with your AC?',
       },
       area: {
-        gu: 'Tame kya area ma raho chho?',
-        hi: 'Aap kis area mein rehte hain?',
-        en: 'Which area are you in?',
+        gu: didUpdate
+          ? 'Samjhi gayi. Tame Ahmedabad ma kya area ma raho chho?'
+          : 'Tame kya area ma raho chho?',
+        hi: didUpdate
+          ? 'Samajh gayi! Aapka area kaunsa padega?'
+          : 'Aap kis area mein rehte hain?',
+        en: didUpdate
+          ? 'Got it! Which area are you located in?'
+          : 'Which area are you located in?',
       },
       day: {
-        gu: 'Tamne kayi tarikh ke kal service joiye?',
-        hi: 'Aapko kis din service chahiye?',
-        en: 'Which day would you like service?',
+        gu: didUpdate
+          ? 'Thik chhe, tamne kayi tarikh ke kal service joiye?'
+          : 'Tamne kayi tarikh ke kal service joiye?',
+        hi: didUpdate
+          ? 'Bilkul, technician kis din bhejna rahega?'
+          : 'Aapko kis din service chahiye?',
+        en: didUpdate
+          ? 'Sure, which day works best for the visit?'
+          : 'Which day would you like service?',
       },
       time: {
-        gu: 'Ketla vage tamne suvidha rahese?',
-        hi: 'Kitne baje suvidha rahegi?',
-        en: 'What time suits you best?',
+        gu: 'Ketla vage technician aave to tamne suvidha rahese?',
+        hi: 'Subah ya shaam, kitne baje suvidha rahegi?',
+        en: 'What time suits you best for the visit?',
       },
       name: {
-        gu: 'Tamaru naam shu chhe?',
-        hi: 'Aapka naam kya hai?',
-        en: 'What is your name?',
+        gu: didUpdate
+          ? 'Slot free chhe! Tamaro shubh naam shu chhe?'
+          : 'Tamaru naam shu chhe?',
+        hi: didUpdate
+          ? 'Slot available hai! Aapka naam kya likh loon?'
+          : 'Aapka naam kya hai?',
+        en: didUpdate
+          ? 'That slot is open! May I have your name?'
+          : 'What is your name?',
       },
       phone: {
-        gu: 'Tamaro mobile number aapo?',
-        hi: 'Aapka mobile number kya hai?',
-        en: 'What is your mobile number?',
+        gu: 'Dhanyavaad, confirmation mate tamaro mobile number aapo?',
+        hi: 'Ji, confirmation ke liye apna mobile number bata dijiye?',
+        en: 'Got it, what is your mobile number for confirmation?',
       },
     };
     return prompts[field][lang];

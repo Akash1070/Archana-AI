@@ -20,6 +20,73 @@ export interface CallerNluResult {
   affirmation?: 'yes' | 'no' | null;
   correctionField?: 'name' | 'phone' | 'problem' | 'area' | 'day' | 'time' | null;
   handoffReason?: string | null;
+  conversationalReply?: string;
+}
+
+/**
+ * Normalizes common Devanagari & Gujarati script terms/digits into canonical
+ * phonetic equivalents so both Web Speech API (Latin/Unicode) and Whisper STT
+ * work uniformly without duplicating regexes.
+ */
+export function normalizeIndicForNlu(input: string): string {
+  // Convert Devanagari (0966-096F) & Gujarati (0AE6-0AEF) digits to ASCII
+  let out = input
+    .replace(/[\u0966-\u096F]/g, (c) => String(c.charCodeAt(0) - 0x0966))
+    .replace(/[\u0AE6-\u0AEF]/g, (c) => String(c.charCodeAt(0) - 0x0AE6));
+
+  if (!/[\u0900-\u097F\u0A80-\u0AFF]/.test(out)) return out;
+
+  const map: Array<[RegExp, string]> = [
+    // Places (Seeded + common Gujarat areas)
+    [/मंजलपुर|મંજલપુર/g, ' manjalpur '],
+    [/अलकापुरी|અલકાપુરી/g, ' alkapuri '],
+    [/गोत्री|ગોત્રી/g, ' gotri '],
+    [/नवरंगपुरा|નવરંગપુરા/g, ' navrangpura '],
+    // Days & times
+    [/आवती\s*काले|આવતી\s*કાલે|આવતીકાલે/g, ' aavti kale '],
+    [/कल|કાલે|કાલ/g, ' kal '],
+    [/आज|આજે|આજ/g, ' aaj '],
+    [/परसों|પરમદિવસે/g, ' parso '],
+    [/रविवार|રવિવાર/g, ' sunday '],
+    [/सोमवार|સોમવાર/g, ' monday '],
+    [/मंगलवार|મંગળવાર/g, ' tuesday '],
+    [/बुधवार|બુધવાર/g, ' wednesday '],
+    [/गुरुवार|ગુરુવાર/g, ' thursday '],
+    [/शुक्रवार|શુક્રવાર/g, ' friday '],
+    [/शनिवार|શનિવાર/g, ' saturday '],
+    [/सुबह|સવારે/g, ' subah '],
+    [/दोपहर|બપોરે/g, ' dopahar '],
+    [/शाम|સાંજે/g, ' shaam '],
+    [/बजे|વાગે|વાગ્યે/g, ' baje '],
+    // Problems & services
+    [/ए\.?सी\.?|एसी|એ\.?સી\.?|એસી/g, ' ac '],
+    [/कूलिंग|ઠંડુ|ઠંડક/g, ' cooling '],
+    [/पानी|પાણી/g, ' pani '],
+    [/लीकेज|लीक|ટપકે|પડે/g, ' leak '],
+    [/सर्विसिंग|सर्विस|સર્વિસ/g, ' servicing '],
+    [/रिपेयर|रिपेर|રિપેર/g, ' repair '],
+    [/गैस|ગેસ/g, ' gas '],
+    [/गीजर|ગીઝર/g, ' geyser '],
+    [/आवाज़|आवाज|અવાજ/g, ' noise '],
+    // Affirmations & conversational
+    [/हाँ|हां|હા|सही\s*है|સાચું\s*છે|ठीक\s*है|બરાબર/g, ' haan sahi '],
+    [/नहीं|नही|ના|गलत|ખોટું/g, ' nahi '],
+    [/मेरा\s*नाम/g, ' mera naam '],
+    [/મારું\s*નામ/g, ' maru naam '],
+    [/नाम|નામ/g, ' naam '],
+    [/नंबर|मोबाइल|फोन|નંબર|મોબાઈલ/g, ' number '],
+    [/मालिक|ओनर|માલિક/g, ' owner '],
+    [/चार्ज|पैसा|बिल|પૈસા|ચાર્જ/g, ' charge '],
+    [/बंद|બંધ/g, ' band '],
+    [/खुला|ખુલ્લું/g, ' khula '],
+    [/दुकान|દુકાન/g, ' dukaan '],
+    [/बोल\s*रहा|बोल\s*रही|બોલું\s*છું/g, ' bol raha '],
+  ];
+
+  for (const [re, sub] of map) {
+    out = out.replace(re, sub);
+  }
+  return out.replace(/\s+/g, ' ').trim();
 }
 
 export function formatLocalDate(d: Date): string {
@@ -325,7 +392,8 @@ export function extractCallerNlu(params: {
 }): CallerNluResult {
   const { text, business, expectedField = null, now = new Date() } = params;
   const { language, dominantIndianLang } = detectLanguage(text);
-  const lc = text.toLowerCase();
+  const normText = normalizeIndicForNlu(text);
+  const lc = normText.toLowerCase();
 
   let affirmation: 'yes' | 'no' | null = null;
   if (/\b(nahi|nai|na|galat|wrong|no|nope|change|badlo)\b/.test(lc)) {
@@ -342,16 +410,16 @@ export function extractCallerNlu(params: {
   else if (/\b(din|day|date|kal|aaj)\b/.test(lc)) correctionField = 'day';
   else if (/\b(problem|kaam|issue|service)\b/.test(lc)) correctionField = 'problem';
 
-  const phone = extractPhone(text);
-  const day = extractDay(text, now);
-  const time = extractTime(text);
-  const problem = extractProblem(text, business);
-  const areaMatch = fuzzyMatchFromText(text, business.serviceAreas);
+  const phone = extractPhone(normText);
+  const day = extractDay(normText, now);
+  const time = extractTime(normText);
+  const problem = extractProblem(normText, business);
+  const areaMatch = fuzzyMatchFromText(normText, business.serviceAreas);
   const outOfAreaMention = !areaMatch.matched
-    ? detectOutOfAreaCandidate(text, business, expectedField === 'area')
+    ? detectOutOfAreaCandidate(normText, business, expectedField === 'area')
     : undefined;
-  const name = extractName(text, expectedField === 'name');
-  const handoffReason = detectHandoffTrigger(text);
+  const name = extractName(normText, expectedField === 'name');
+  const handoffReason = detectHandoffTrigger(normText);
 
   return {
     language,
@@ -374,10 +442,11 @@ export function parseOwnerCommand(
   now: Date = new Date()
 ): { mutation?: OwnerMutation; language: LanguageCode; dominantIndianLang: 'gu' | 'hi' | 'en' } {
   const { language, dominantIndianLang } = detectLanguage(text);
-  const lc = text.toLowerCase();
+  const normText = normalizeIndicForNlu(text);
+  const lc = normText.toLowerCase();
 
   if (/\b(band|bandh|closed|chhutti|holiday)\b/.test(lc)) {
-    const targetDay = extractDay(text, now) || formatLocalDate(addDays(now, 1));
+    const targetDay = extractDay(normText, now) || formatLocalDate(addDays(now, 1));
     const isTomorrow = targetDay === formatLocalDate(addDays(now, 1));
     const isToday = targetDay === formatLocalDate(now);
     const dayText = isTomorrow ? 'Kal' : isToday ? 'Aaj' : targetDay;

@@ -298,8 +298,59 @@ describe('Archana AI — Core Acceptance & Edge Case Suite', () => {
       expect(res.status).toBe(200);
       const body = (await res.json()) as { business: { name: string } };
       expect(body.business.name).toBe('Patel Cooling Services');
+
+      const twimlRes = await fetch(`http://127.0.0.1:${port}/api/telephony/inbound`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'CallSid=CA12345&From=%2B919825011223',
+      });
+      expect(twimlRes.status).toBe(200);
+      const twimlText = await twimlRes.text();
+      expect(twimlText).toContain('<Response>');
+      expect(twimlText).toContain('Patel Cooling Services');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('switches language dynamically (gu -> en, explicit hi/en start & mid-call switch)', async () => {
+    const { dm, now } = makeManager();
+
+    // Explicit English start
+    const enCall = dm.startCall('caller', now, 'en');
+    expect(enCall.replyLanguage).toBe('en');
+    expect(enCall.reply).toContain('Hello');
+
+    // Auto start -> English utterance switches from gu -> en
+    const autoCall = dm.startCall('caller', now, 'auto');
+    expect(autoCall.replyLanguage).toBe('gu');
+    const tEn = await dm.processTurn({
+      callId: autoCall.callId,
+      text: 'Hello, my AC is leaking water in Gotri tomorrow morning 11am',
+      confidence: 0.94,
+    });
+    expect(tEn.replyLanguage).toBe('en');
+    expect(tEn.extractedFields.area).toBe('Gotri');
+
+    // Mid-call switch to Hindi
+    dm.setLanguagePreference(autoCall.callId, 'hi');
+    const tHi = await dm.processTurn({
+      callId: autoCall.callId,
+      text: '9876543210',
+      confidence: 0.95,
+    });
+    expect(tHi.replyLanguage).toBe('hi');
+  });
+
+  it('understands Devanagari & Gujarati Unicode speech from Whisper STT', async () => {
+    const { dm, now } = makeManager();
+    const start = dm.startCall('caller', now);
+    const t1 = await dm.processTurn({
+      callId: start.callId,
+      text: 'मेरा एसी कूलिंग नहीं कर रहा, मंजलपुर में कल सुबह 11 बजे',
+      confidence: 0.92,
+    });
+    expect(t1.extractedFields.area).toBe('Manjalpur');
+    expect(t1.extractedFields.time).toBe('11:00');
   });
 });

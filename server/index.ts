@@ -5,12 +5,29 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import { WebSocketServer } from 'ws';
-import type { BusinessProfile } from '../shared/types.js';
+import type { BusinessProfile, LanguageCode } from '../shared/types.js';
+import type { LangPreference } from '../shared/dialogueCore.js';
 import { config, getProviderStatus } from './config.js';
 import { ArchanaStore } from './db.js';
 import { DialogueManager } from './dialogueManager.js';
+import { dispatchOwnerNotifications } from './notifier.js';
 import { createIpRateLimiter, securityHeaders } from './rateLimit.js';
+import { transcribeAudioBuffer } from './stt.js';
+import { synthesizeSpeechMp3 } from './tts.js';
 import { createWisprFlowSession, type WisprSessionHandle } from './wisprFlowClient.js';
+
+function sanitizeLangPref(val: unknown): LangPreference {
+  return val === 'gu' || val === 'hi' || val === 'en' ? val : 'auto';
+}
+
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
 
 function sanitizeNotificationSettings(
   current: BusinessProfile['notifications'],
@@ -49,10 +66,12 @@ export function createArchanaServer(dbPath?: string) {
   app.use(securityHeaders);
   app.use(cors());
   app.use(express.json({ limit: '64kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 
   const store = new ArchanaStore(dbPath);
   const sseClients = new Set<express.Response>();
   const mutateLimiter = createIpRateLimiter(90, 60_000);
+  const telephonyCallMap = new Map<string, string>();
 
   const broadcast = (event: string, data: unknown) => {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -102,6 +121,10 @@ export function createArchanaServer(dbPath?: string) {
         typeof incoming.city === 'string' && incoming.city.trim()
           ? incoming.city.trim().slice(0, 60)
           : current.city,
+      businessPhone:
+        typeof incoming.businessPhone === 'string' && incoming.businessPhone.trim()
+          ? incoming.businessPhone.trim().slice(0, 32)
+          : current.businessPhone,
       services: Array.isArray(incoming.services)
         ? incoming.services.filter((s): s is string => typeof s === 'string').slice(0, 20)
         : current.services,
@@ -132,15 +155,31 @@ export function createArchanaServer(dbPath?: string) {
 
   app.post('/api/call/start', mutateLimiter, (req, res) => {
     const mode = req.body?.mode === 'owner' ? 'owner' : 'caller';
-    res.json(dialogue.startCall(mode));
+    const lang = sanitizeLangPref(req.body?.lang);
+    res.json(dialogue.startCall(mode, undefined, lang));
+  });
+
+  app.post('/api/call/language', mutateLimiter, (req, res) => {
+    const { callId, lang } = req.body as { callId?: string; lang?: unknown };
+    if (!callId) {
+      res.status(400).json({ error: 'callId required' });
+      return;
+    }
+    const updated = dialogue.setLanguagePreference(callId, sanitizeLangPref(lang));
+    if (!updated) {
+      res.status(404).json({ error: 'call_session_not_found' });
+      return;
+    }
+    res.json({ ok: true, ...updated });
   });
 
   app.post('/api/call/turn', mutateLimiter, async (req, res) => {
     try {
-      const { callId, text, confidence } = req.body as {
+      const { callId, text, confidence, preferredLang } = req.body as {
         callId?: string;
         text?: string;
         confidence?: number;
+        preferredLang?: unknown;
       };
       if (!callId || typeof text !== 'string' || !text.trim() || text.length > 1000) {
         res.status(400).json({ error: 'callId and text (1-1000 chars) are required' });
@@ -152,11 +191,148 @@ export function createArchanaServer(dbPath?: string) {
         callId,
         text: text.trim(),
         confidence: boundedConf,
+        preferredLang: preferredLang ? sanitizeLangPref(preferredLang) : undefined,
       });
       res.json(response);
     } catch {
       res.status(404).json({ error: 'call_session_not_found' });
     }
+  });
+
+  // Neural Indian Voice Synthesis (Zero-Key Microsoft Edge Neural TTS)
+  app.get('/api/tts', async (req, res) => {
+    try {
+      const text = typeof req.query.text === 'string' ? req.query.text : '';
+      const lang = (typeof req.query.lang === 'string' ? req.query.lang : 'hi') as LanguageCode;
+      if (!text.trim()) {
+        res.status(400).json({ error: 'text required' });
+        return;
+      }
+      const { audio, voice } = await synthesizeSpeechMp3(text, lang);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('X-Archana-Voice', voice);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(audio);
+    } catch (err) {
+      res.status(503).json({
+        error: 'tts_unavailable',
+        message: err instanceof Error ? err.message : 'TTS failed',
+      });
+    }
+  });
+
+  // Multilingual Whisper STT endpoint (active when LLM_API_KEY / Groq key is configured)
+  app.post(
+    '/api/stt',
+    mutateLimiter,
+    express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '4mb' }),
+    async (req, res) => {
+      try {
+        const audioBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        const mimeType =
+          (typeof req.query.mime === 'string' ? req.query.mime : req.headers['content-type']) ||
+          'audio/webm';
+        const languageHint = sanitizeLangPref(req.query.lang);
+        const result = await transcribeAudioBuffer({
+          audioBuffer,
+          mimeType: String(mimeType),
+          languageHint,
+          business: store.getBusiness(),
+        });
+        if (!result) {
+          res.status(404).json({ error: 'stt_not_available_or_silent' });
+          return;
+        }
+        res.json(result);
+      } catch (err) {
+        res.status(500).json({
+          error: 'stt_failed',
+          message: err instanceof Error ? err.message : 'STT error',
+        });
+      }
+    }
+  );
+
+  // 1-Click Live Notification Test (Telegram + Email + WhatsApp)
+  app.post('/api/notifications/test', mutateLimiter, async (_req, res) => {
+    try {
+      const business = store.getBusiness();
+      const testCallId = `call-test-${Date.now()}`;
+      const testBooking = {
+        id: `bk-test-${Date.now()}`,
+        callId: testCallId,
+        customerName: 'Test Verification',
+        phone: business.businessPhone || business.notifications.ownerWhatsapp || '+91 98250 11223',
+        area: business.serviceAreas[0] || 'Manjalpur',
+        problem: 'Live Alert Verification Ping',
+        day: new Date().toISOString().slice(0, 10),
+        time: '11:00',
+        status: 'booked' as const,
+        needsAttention: false,
+        notes: 'Manual test alert from Owner Dashboard',
+        createdAt: new Date().toISOString(),
+      };
+      const notif = await dispatchOwnerNotifications({
+        store,
+        business,
+        callId: testCallId,
+        booking: testBooking,
+        onEvent: broadcast,
+      });
+      res.json({ ok: true, notification: notif });
+    } catch (err) {
+      res.status(500).json({
+        error: 'test_notification_failed',
+        message: err instanceof Error ? err.message : 'Failed',
+      });
+    }
+  });
+
+  // Real Telephony Webhook (Twilio / Exotel / Vapi compatible inbound voice gateway)
+  app.post('/api/telephony/inbound', mutateLimiter, async (req, res) => {
+    const body = (req.body || {}) as Record<string, string>;
+    const callSid = body.CallSid || body.CallUUID || `tel-${Date.now()}`;
+    const speech = (body.SpeechResult || body.Transcript || '').trim();
+    const fromPhone = (body.From || body.Caller || '').trim();
+    const actionUrl = '/api/telephony/inbound';
+
+    let internalCallId = telephonyCallMap.get(callSid);
+    let replyText = '';
+    let ended = false;
+    let replyLang: LanguageCode = 'gu';
+
+    if (!internalCallId || !speech) {
+      const start = dialogue.startCall('caller', undefined, 'auto');
+      internalCallId = start.callId;
+      telephonyCallMap.set(callSid, internalCallId);
+      const sess = dialogue.getSession(internalCallId);
+      if (sess && fromPhone) {
+        const cleanDigits = fromPhone.replace(/\D/g, '').slice(-10);
+        if (/^[6-9]\d{9}$/.test(cleanDigits)) {
+          sess.fields.phone = cleanDigits;
+        }
+      }
+      replyText = start.reply;
+      replyLang = start.replyLanguage;
+    } else {
+      const turn = await dialogue.processTurn({
+        callId: internalCallId,
+        text: speech,
+        confidence: Number(body.Confidence || 0.9),
+      });
+      replyText = turn.reply;
+      ended = turn.ended;
+      replyLang = turn.replyLanguage;
+      if (ended) telephonyCallMap.delete(callSid);
+    }
+
+    const sayLang = replyLang === 'hi' ? 'hi-IN' : replyLang === 'gu' ? 'gu-IN' : 'en-IN';
+    const twiml = ended
+      ? `<?xml version="1.0" encoding="UTF-8"?><Response><Say language="${sayLang}">${escapeXml(replyText)}</Say><Hangup/></Response>`
+      : `<?xml version="1.0" encoding="UTF-8"?><Response><Gather input="speech" language="en-IN" speechTimeout="auto" action="${actionUrl}" method="POST"><Say language="${sayLang}">${escapeXml(replyText)}</Say></Gather></Response>`;
+
+    res.setHeader('Content-Type', 'text/xml');
+    res.send(twiml);
   });
 
   app.post('/api/call/silence', mutateLimiter, async (req, res) => {

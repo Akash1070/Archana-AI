@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
   CalendarCheck,
   Check,
   Clock,
+  Copy,
   ExternalLink,
   Mail,
   MapPin,
@@ -32,6 +34,7 @@ interface OwnerDashboardProps {
   providers: ProviderStatus;
   onOpenCallTranscript: (callId: string) => void;
   onBusinessUpdated: (b: BusinessProfile) => void;
+  onRefreshState?: () => void;
   onResetDemo: () => void;
 }
 
@@ -53,9 +56,11 @@ export function OwnerDashboard({
   providers,
   onOpenCallTranscript,
   onBusinessUpdated,
+  onRefreshState,
   onResetDemo,
 }: OwnerDashboardProps) {
   const [channelTab, setChannelTab] = useState<'whatsapp' | 'telegram' | 'email'>('whatsapp');
+  const [businessPhone, setBusinessPhone] = useState(business.businessPhone || '+91 79 4001 1223');
   const [whatsappNum, setWhatsappNum] = useState(business.notifications.ownerWhatsapp);
   const [telegramId, setTelegramId] = useState(business.notifications.telegramChatId);
   const [ownerEmail, setOwnerEmail] = useState(business.notifications.ownerEmail);
@@ -63,8 +68,12 @@ export function OwnerDashboard({
   const [enableTelegram, setEnableTelegram] = useState(business.notifications.enableTelegram);
   const [enableEmail, setEnableEmail] = useState(business.notifications.enableEmail);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [testingAlert, setTestingAlert] = useState(false);
+  const [testAlertStatus, setTestAlertStatus] = useState<string | null>(null);
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
 
   useEffect(() => {
+    setBusinessPhone(business.businessPhone || '+91 79 4001 1223');
     setWhatsappNum(business.notifications.ownerWhatsapp);
     setTelegramId(business.notifications.telegramChatId);
     setOwnerEmail(business.notifications.ownerEmail);
@@ -76,6 +85,7 @@ export function OwnerDashboard({
   async function saveNotificationChannels(e: React.FormEvent) {
     e.preventDefault();
     const updated = await archanaClient.updateBusiness({
+      businessPhone,
       notifications: {
         ownerWhatsapp: whatsappNum,
         telegramChatId: telegramId,
@@ -88,6 +98,34 @@ export function OwnerDashboard({
     onBusinessUpdated(updated);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
+  }
+
+  async function handleSendTestAlert() {
+    setTestingAlert(true);
+    setTestAlertStatus(null);
+    try {
+      const res = await archanaClient.sendTestNotification();
+      const summary = res.notification.deliveries
+        .map((d) => `${d.channel}: ${d.status === 'sent_live' ? 'Sent Live' : d.status}`)
+        .join(' • ');
+      setTestAlertStatus(summary || 'Alert dispatched');
+      onRefreshState?.();
+    } catch (err) {
+      setTestAlertStatus(err instanceof Error ? err.message : 'Test alert failed');
+    } finally {
+      setTestingAlert(false);
+    }
+  }
+
+  const webhookUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/telephony/inbound`
+      : 'http://localhost:3000/api/telephony/inbound';
+
+  function copyWebhookUrl() {
+    navigator.clipboard?.writeText(webhookUrl);
+    setCopiedWebhook(true);
+    setTimeout(() => setCopiedWebhook(false), 2000);
   }
 
   const overrideEntries = Object.entries(business.dateOverrides || {});
@@ -237,7 +275,7 @@ export function OwnerDashboard({
           >
             <div className="flex items-center justify-between">
               <h3 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                Owner Alert Channels
+                Shop Phone &amp; Owner Alert Channels
               </h3>
               {savedNotice && (
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-500">
@@ -247,6 +285,20 @@ export function OwnerDashboard({
             </div>
 
             <div className="grid gap-2 text-xs">
+              <label className="flex items-center gap-2">
+                <Phone className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                <span className="w-20 font-medium text-neutral-700 dark:text-neutral-300">
+                  Shop Line
+                </span>
+                <input
+                  type="text"
+                  value={businessPhone}
+                  onChange={(e) => setBusinessPhone(e.target.value)}
+                  placeholder="+91 79 4001 1223"
+                  className="flex-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 font-mono text-xs text-neutral-900 dark:border-neutral-800 dark:bg-black dark:text-neutral-100"
+                />
+              </label>
+
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -302,18 +354,58 @@ export function OwnerDashboard({
               </label>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="font-mono text-[10px] text-neutral-500">
                 {providers.telegramConfigured || providers.emailConfigured
                   ? 'Live server credentials detected'
                   : 'Server keys not set — simulated + 1-click wa.me'}
               </span>
-              <button
-                type="submit"
-                className="rounded-lg bg-neutral-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
-              >
-                Save
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={testingAlert}
+                  onClick={handleSendTestAlert}
+                  className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-200 disabled:opacity-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  <BellRing className="h-3 w-3 text-emerald-500" />
+                  {testingAlert ? 'Sending...' : 'Test Alert'}
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-neutral-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+
+            {testAlertStatus && (
+              <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                {testAlertStatus}
+              </div>
+            )}
+
+            {/* Connect Real Phone Number / Call Forwarding Gateway */}
+            <div className="mt-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
+                  Connect Real Shop Phone (Exotel / Twilio)
+                </span>
+                <button
+                  type="button"
+                  onClick={copyWebhookUrl}
+                  className="inline-flex items-center gap-1 rounded border border-neutral-200 bg-white px-2 py-0.5 font-mono text-[10px] text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-black dark:text-neutral-300"
+                >
+                  <Copy className="h-2.5 w-2.5" />
+                  {copiedWebhook ? 'Copied!' : 'Copy Webhook'}
+                </button>
+              </div>
+              <div className="mt-1.5 truncate rounded border border-neutral-200 bg-white px-2 py-1 font-mono text-[10px] text-neutral-700 dark:border-neutral-800 dark:bg-black dark:text-neutral-300">
+                POST {webhookUrl}
+              </div>
+              <p className="mt-1.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
+                Forward unanswered calls from your shop SIM (<code className="font-mono">**67*DID#</code>) to your Exotel/Twilio number pointed at this webhook — Archana answers live calls directly.
+              </p>
             </div>
           </form>
         </SpotlightCard>

@@ -167,7 +167,10 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => {
+                setActiveTab('dashboard');
+                loadState();
+              }}
               className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium transition ${
                 activeTab === 'dashboard'
                   ? 'bg-neutral-100 text-neutral-950 dark:bg-neutral-900 dark:text-white'
@@ -185,20 +188,27 @@ export function App() {
           </nav>
         </div>
 
-        {/* Bottom Environment / Wispr Flow Status Card */}
+        {/* Bottom Environment / Runtime Status Card */}
         <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-[11px] dark:border-neutral-800 dark:bg-neutral-950">
           <div className="flex items-center gap-1.5 font-semibold text-neutral-900 dark:text-neutral-100">
             <Radio
               className={`h-3.5 w-3.5 ${
-                providers.wisprFlowConfigured ? 'text-emerald-500' : 'text-amber-500'
+                runtimeMode === 'server' &&
+                (providers.wisprFlowConfigured || providers.whisperSttConfigured)
+                  ? 'text-emerald-500'
+                  : 'text-amber-500'
               }`}
             />
-            {runtimeMode === 'static_browser' ? 'Static Browser Mode' : 'Local Runtime'}
+            {runtimeMode === 'static_browser' ? 'Static Browser Mode' : 'Live Local Runtime'}
           </div>
           <p className="mt-1 text-neutral-500 dark:text-neutral-400">
-            {providers.wisprFlowConfigured
-              ? 'Wispr Flow WS STT Connected'
-              : 'Zero-Key Mode active (no secrets needed)'}
+            {runtimeMode === 'static_browser'
+              ? 'GitHub Pages Browser Demo'
+              : providers.wisprFlowConfigured
+                ? 'Wispr Flow WS + Neural TTS'
+                : providers.whisperSttConfigured
+                  ? 'Groq Whisper + Neural TTS Live'
+                  : 'Neural TTS + Zero-Key Bharat NLU'}
           </p>
         </div>
       </aside>
@@ -225,7 +235,10 @@ export function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('dashboard')}
+                onClick={() => {
+                  setActiveTab('dashboard');
+                  loadState();
+                }}
                 className={`rounded-md px-2.5 py-1 font-medium ${
                   activeTab === 'dashboard'
                     ? 'bg-white text-neutral-950 dark:bg-neutral-800 dark:text-white'
@@ -283,6 +296,7 @@ export function App() {
               providers={providers}
               onOpenCallTranscript={openCallTranscript}
               onBusinessUpdated={setBusiness}
+              onRefreshState={loadState}
               onResetDemo={handleResetDemo}
             />
           )}

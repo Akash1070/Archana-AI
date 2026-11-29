@@ -82,10 +82,30 @@ export class ArchanaStore implements StorePort {
       .get('patel-cooling') as { json: string } | undefined;
     if (!row) {
       const seed = createSeedData().business;
+      if (config.telegramChatId) seed.notifications.telegramChatId = config.telegramChatId;
+      if (config.ownerEmail) seed.notifications.ownerEmail = config.ownerEmail;
       this.saveBusiness(seed);
       return seed;
     }
-    return JSON.parse(row.json) as BusinessProfile;
+    const parsed = JSON.parse(row.json) as BusinessProfile;
+    if (!parsed.businessPhone) {
+      parsed.businessPhone = '+91 79 4001 1223';
+    }
+    if (
+      config.telegramChatId &&
+      (!parsed.notifications.telegramChatId ||
+        parsed.notifications.telegramChatId === '@patel_cooling_owner')
+    ) {
+      parsed.notifications.telegramChatId = config.telegramChatId;
+    }
+    if (
+      config.ownerEmail &&
+      (!parsed.notifications.ownerEmail ||
+        parsed.notifications.ownerEmail === 'owner@patelcooling.in')
+    ) {
+      parsed.notifications.ownerEmail = config.ownerEmail;
+    }
+    return parsed;
   }
 
   saveBusiness(profile: BusinessProfile): void {

@@ -25,6 +25,7 @@ export function createSeedData() {
     name: 'Patel Cooling Services',
     category: 'AC repair',
     city: 'Ahmedabad',
+    businessPhone: '+91 79 4001 1223',
     services: ['AC repair', 'AC servicing', 'AC gas refill', 'Split AC installation'],
     serviceAreas: ['Manjalpur', 'Alkapuri', 'Gotri'],
     workingHours: {

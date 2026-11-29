@@ -37,6 +37,7 @@ export const config = {
 export function getProviderStatus(): ProviderStatus {
   const wisprFlowConfigured = Boolean(config.wisprFlowApiKey);
   const llmConfigured = Boolean(config.llmApiKey);
+  const whisperSttConfigured = Boolean(config.llmApiKey);
   const telegramConfigured = Boolean(config.telegramBotToken);
   const emailConfigured = Boolean(config.smtpHost && config.smtpUser && config.smtpPass);
   const whatsappWebhookConfigured = Boolean(config.whatsappWebhookUrl);
@@ -44,11 +45,12 @@ export function getProviderStatus(): ProviderStatus {
   const modeLabel =
     wisprFlowConfigured || llmConfigured
       ? 'Hybrid Live AI Mode'
-      : 'Zero-Key Demo Mode (Browser Speech + Built-in Bharat NLU)';
+      : 'Zero-Key Demo Mode (Neural Voice + Built-in Bharat NLU)';
 
   return {
     wisprFlowConfigured,
     llmConfigured,
+    whisperSttConfigured,
     telegramConfigured,
     emailConfigured,
     whatsappWebhookConfigured,
